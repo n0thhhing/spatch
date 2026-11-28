@@ -307,7 +307,8 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeAudioTest(mut env: JNIEnv, _: 
 
 /// Experiment: pull a whole track through the core's own decrypting streamer and write it to a file.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_spatch_SpatchUi_nativeStreamTest(mut env: JNIEnv, _: JClass, uri: JString) -> jbyteArray {
+pub extern "system" fn Java_spatch_SpatchUi_nativeStreamTest(mut env: JNIEnv, _: JClass, uri: JString, share: JString) -> jbyteArray {
+    let share_dir = env.get_string(&share).ok().map(String::from);
     use crate::bridge;
     use crate::spotify::{downloads, metadata};
     let Some(uri) = read(&mut env, &uri) else { return std::ptr::null_mut() };
@@ -369,9 +370,10 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeStreamTest(mut env: JNIEnv, _:
                         let name = format!("spatch-preview-{stamp}.mp3");
                         let path = dir.join(&name);
                         if std::fs::write(&path, &bytes).is_ok() {
-                            let shared = std::path::PathBuf::from("/sdcard/Android/data/com.spotify.music/files");
-                            let _ = std::fs::create_dir_all(&shared);
-                            let _ = std::fs::copy(&path, shared.join(&name));
+                            if let Some(shared) = share_dir.as_deref() {
+                                let _ = std::fs::create_dir_all(shared);
+                                let _ = std::fs::copy(&path, std::path::Path::new(shared).join(&name));
+                            }
                             lines.push(format!("preview saved {}", path.display()));
                         }
                     }

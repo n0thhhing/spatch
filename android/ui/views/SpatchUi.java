@@ -63,7 +63,7 @@ public final class SpatchUi extends FrameLayout {
     static native byte[] nativePage(String uri);
     static native byte[] nativeAudioTest(String uri);
     static native byte[] nativeDecryptTest(String uri);
-    static native byte[] nativeStreamTest(String uri);
+    static native byte[] nativeStreamTest(String uri, String shareDir);
     static native byte[] nativeRecordStart();
     static native byte[] nativeRecordStop(String shareDir);
     static native byte[] nativeRecordState();
@@ -140,7 +140,7 @@ public final class SpatchUi extends FrameLayout {
 
     static void streamTest(String uri) {
         new Thread(() -> {
-            byte[] reply = nativeStreamTest(uri);
+            byte[] reply = nativeStreamTest(uri, shareDir);
             String text = reply == null ? "stream test returned nothing" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
             android.util.Log.i("Spatch", "STREAM TEST\n" + text);
         }, "stream-test").start();
