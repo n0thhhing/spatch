@@ -353,7 +353,8 @@ pub fn preview_id(uri: &str, country: &str, catalogue: &str) -> Result<String, S
             if n != 15 { continue; }
             for (m, w) in wire::fields(v.bytes()) {
                 if m == 1 {
-                    return Ok(base62(w.bytes()));
+                    // The preview URL takes the raw bytes as hex, not the base62 text links use.
+                    return Ok(w.bytes().iter().map(|b| format!("{b:02x}")).collect());
                 }
             }
         }
