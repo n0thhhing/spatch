@@ -365,8 +365,13 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeStreamTest(mut env: JNIEnv, _:
                 Ok(bytes) => {
                     lines.push(format!("preview {} bytes, head {:02x?}", bytes.len(), &bytes[..4.min(bytes.len())]));
                     if let Some(dir) = crate::cache::dir() {
-                        let path = dir.join("spatch-preview.mp3");
+                        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                        let name = format!("spatch-preview-{stamp}.mp3");
+                        let path = dir.join(&name);
                         if std::fs::write(&path, &bytes).is_ok() {
+                            let shared = std::path::PathBuf::from("/sdcard/Android/data/com.spotify.music/files");
+                            let _ = std::fs::create_dir_all(&shared);
+                            let _ = std::fs::copy(&path, shared.join(&name));
                             lines.push(format!("preview saved {}", path.display()));
                         }
                     }
@@ -437,7 +442,8 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeDecryptTest(mut env: JNIEnv, _
 
 /// Fetches a track's preview MP3 into the cache and replies "saved <path>", or why not.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JClass, uri: JString) -> jbyteArray {
+pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JClass, uri: JString, share: JString) -> jbyteArray {
+    let share_dir = env.get_string(&share).ok().map(|s| std::path::PathBuf::from(String::from(s)));
     let Some(uri) = read(&mut env, &uri) else { return std::ptr::null_mut() };
     // The id is only needed the first time; keep it per track so a deck can be filled without a session.
     let cache_key = format!("preview-id:{}", uri);
@@ -454,11 +460,17 @@ pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JC
         Ok(bytes) => return packed_strings(&env, &[format!("preview too short: {} bytes", bytes.len())]),
         Err(e) => return packed_strings(&env, &[format!("preview: {e}")]),
     };
-    let path = dir.join("spatch-preview.mp3");
-    match std::fs::write(&path, &bytes) {
-        Ok(()) => packed_strings(&env, &[format!("saved {} ({} bytes)", path.display(), bytes.len())]),
-        Err(e) => packed_strings(&env, &[format!("write: {e}")]),
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let name = format!("spatch-preview-{stamp}.mp3");
+    let path = dir.join(&name);
+    if let Err(e) = std::fs::write(&path, &bytes) {
+        return packed_strings(&env, &[format!("write: {e}")]);
     }
+    // The private cache is unreadable over adb, so leave a copy where a file manager reaches it.
+    if let Some(out) = share_dir.filter(|d| std::fs::create_dir_all(d).is_ok()) {
+        let _ = std::fs::copy(&path, out.join(&name));
+    }
+    packed_strings(&env, &[format!("saved {} ({} bytes)", path.display(), bytes.len())])
 }
 
 /// Starts recording the tapped stream to a WAV in the cache folder: the core has already decrypted it.

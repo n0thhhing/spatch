@@ -67,7 +67,7 @@ public final class SpatchUi extends FrameLayout {
     static native byte[] nativeRecordStart();
     static native byte[] nativeRecordStop(String shareDir);
     static native byte[] nativeRecordState();
-    static native byte[] nativePreview(String uri);
+    static native byte[] nativePreview(String uri, String shareDir);
 
     /** Where finished recordings are copied, set when the screen is built. */
     static volatile String shareDir = "";
@@ -125,7 +125,7 @@ public final class SpatchUi extends FrameLayout {
     static void previewTest(String uri) {
         new Thread(() -> {
             try {
-                byte[] reply = nativePreview(uri);
+                byte[] reply = nativePreview(uri, shareDir);
                 String text = reply == null ? "preview failed" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
                 android.util.Log.i("Spatch", "PREVIEW\n" + text);
                 if (text.startsWith("saved ")) {
