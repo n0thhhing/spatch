@@ -765,6 +765,7 @@ pub mod recorder {
 
     pub static ON: AtomicBool = AtomicBool::new(false);
     static SINK: Mutex<Option<Sink>> = Mutex::new(None);
+    static LAST_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
     /// About 30 minutes at 44.1 kHz stereo: a forgotten recording cannot fill the phone.
     const CAP_BYTES: u32 = 300 * 1024 * 1024;
@@ -810,8 +811,14 @@ pub mod recorder {
             file, rate, channels: channels.max(1), samples: 0, bytes: 0, cap: CAP_BYTES, closed: false, buf: Vec::new(),
         };
         *SINK.lock().unwrap() = Some(sink);
+        if let Ok(mut last) = LAST_PATH.lock() { *last = Some(std::path::PathBuf::from(path)); }
         ON.store(true, Ordering::Release);
         Ok(())
+    }
+
+    /// The file just recorded, available until the next start, so the caller can find it.
+    pub fn last_path() -> Option<std::path::PathBuf> {
+        LAST_PATH.lock().ok()?.clone()
     }
 
     pub fn stop() -> Option<(String, u32, i32)> {

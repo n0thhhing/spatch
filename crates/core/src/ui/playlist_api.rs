@@ -465,7 +465,10 @@ pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JC
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativeRecordStart(env: JNIEnv, _: JClass) -> jbyteArray {
     let Some(dir) = crate::cache::dir() else { return packed_strings(&env, &["no cache dir".into()]) };
-    let path = format!("{}/spatch-recording.wav", dir.display());
+    // Each recording keeps its own name, so a second one never overwrites the first.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let name = format!("spatch-recording-{stamp}.wav");
+    let path = format!("{}/{name}", dir.display());
     let (rate, channels) = crate::audio_tap::recorder_format();
     match crate::audio_tap::recorder::start(&path, rate, channels) {
         Ok(()) => packed_strings(&env, &[format!("recording to {path}")]),
@@ -482,11 +485,15 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeRecordStop(mut env: JNIEnv, _:
     };
     let seconds = samples as f64 / rate.max(1) as f64;
     let Some(dir) = crate::cache::dir() else { return packed_strings(&env, &[format!("recorded {text}")]) };
-    let source = dir.join("spatch-recording.wav");
+    let _ = dir;
+    let Some(source) = crate::audio_tap::recorder::last_path() else {
+        return packed_strings(&env, &[format!("recorded {text}")]);
+    };
+    let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // The private cache is not readable over adb, so leave a copy where a file manager reaches it.
     let note = match share_dir {
         Some(out) if std::fs::create_dir_all(&out).is_ok() => {
-            let target = out.join("spatch-recording.wav");
+            let target = out.join(&name);
             match std::fs::copy(&source, &target) {
                 Ok(_) => format!(", copied to {}", target.display()),
                 Err(e) => format!(", copy failed: {e}"),
