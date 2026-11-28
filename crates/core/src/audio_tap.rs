@@ -379,12 +379,13 @@ mod native_hook {
 
     pub fn install() {
         if HOOKED.swap(true, Ordering::AcqRel) {
+            log::info!("audio_tap: install skipped, already hooked (dlsym slot {})", REAL_DLSYM.load(Ordering::Acquire));
             return;
         }
-        unsafe {
-            dl_iterate_phdr(patch_phdr, std::ptr::null_mut());
-        }
+        let found = unsafe { dl_iterate_phdr(patch_phdr, std::ptr::null_mut()) };
+        log::info!("audio_tap: install ran, phdr returned {found}, slot {}", REAL_DLSYM.load(Ordering::Acquire));
         if REAL_DLSYM.load(Ordering::Acquire) == 0 {
+            log::info!("audio_tap: install found no dlsym slot (phdr returned {found})");
             HOOKED.store(false, Ordering::Release);
         }
     }
