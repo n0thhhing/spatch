@@ -442,6 +442,12 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeDecryptTest(mut env: JNIEnv, _
     packed_strings(&env, &lines)
 }
 
+/// Turns the premium product-state spoof on or off.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativeSpoofPremium(_: JNIEnv, _: JClass, on: jboolean) {
+    crate::bridge::set_spoof_premium(on != 0);
+}
+
 /// Fetches a track's preview MP3 into the cache and replies "saved <path>", or why not.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JClass, uri: JString, share: JString) -> jbyteArray {

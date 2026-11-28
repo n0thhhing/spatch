@@ -289,6 +289,7 @@ final class SettingsScreen {
         }
         case 5: {
             LinearLayout developer = ui.controls.card(page, "Developer");
+            ui.controls.toggle(developer, "Pretend this account is premium", "Spatch only; Spotify still sees the real account", "spoof_premium", false, false, () -> SpatchUi.nativeSpoofPremium(ui.prefs.getBoolean("spoof_premium", false)));
             ui.controls.toggle(developer, "Answer integrity locally", "Off sends the real verify, which fails on our signature", "integrity_skip", true, false);
             ui.controls.choice(developer, "Integrity answer", new String[]{"Local reply", "Empty token", "Real token"}, "integrity_variant", 1, false);
             ui.controls.settingsAction(developer, "Save the current track's preview", "Plain MP3 clip, no key needed", () -> {

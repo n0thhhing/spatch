@@ -68,6 +68,7 @@ public final class SpatchUi extends FrameLayout {
     static native byte[] nativeRecordStop(String shareDir);
     static native byte[] nativeRecordState();
     static native byte[] nativePreview(String uri, String shareDir);
+    public static native void nativeSpoofPremium(boolean on);
 
     /** Where finished recordings are copied, set when the screen is built. */
     static volatile String shareDir = "";

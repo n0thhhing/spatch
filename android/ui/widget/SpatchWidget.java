@@ -448,6 +448,11 @@ public class SpatchWidget extends AppWidgetProvider {
             } else if ("spatch.action.RECORD_STOP".equals(action)) {
                 SpatchUi.record(false);
                 return;
+            } else if ("spatch.action.SPOOF".equals(action)) {
+                boolean on = intent.hasExtra("on") ? intent.getBooleanExtra("on", false) : true;
+                app.getSharedPreferences("spatch_ui", Context.MODE_PRIVATE).edit().putBoolean("spoof_premium", on).apply();
+                spatch.SpatchUi.nativeSpoofPremium(on);
+                return;
             } else if ("spatch.action.INTEGRITY".equals(action)) {
                 spatch.DevIntegrity.setVariant(intent.getIntExtra("variant", -1));
                 return;

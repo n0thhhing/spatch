@@ -39,12 +39,13 @@ public final class CoreBridge implements Transport {
         return new CoreBridge(t);
     }
 
-    /** The calls that name a media URL or manifest, logged with their payload (URLs are readable ASCII). */
-    private static void trace(String method, byte[] request) {
-        if (request == null || request.length == 0) return;
-        if (!method.startsWith("Create") && !method.startsWith("Request") && !method.startsWith("GetMedia")) return;
-        String text = new String(request, java.nio.charset.StandardCharsets.ISO_8859_1).replaceAll("[^\\x20-\\x7e]", ".");
-        android.util.Log.i("SpatchStream", method + " " + (text.length() > 300 ? text.substring(0, 300) : text));
+    /** Every core call, so a failing account's path can be diffed against a working one. */
+    private static void trace(String service, String method, byte[] request) {
+        if (service == null || method == null) return;
+        // Everything except the two chattiest services, which would bury the play path.
+        if (service.contains("recently_played") || service.contains("your_library") || service.contains("collection")) return;
+        int size = request == null ? 0 : request.length;
+        android.util.Log.i("SpatchStream", "call " + service + "/" + method + " " + size + "B");
     }
 
     private void seen(String service) {
@@ -53,19 +54,19 @@ public final class CoreBridge implements Transport {
 
     public Single callSingle(String service, String method, byte[] request) {
         seen(service);
-        trace(method, request);
+        trace(service, method, request);
         return inner.callSingle(service, method, request);
     }
 
     public Observable callStream(String service, String method, byte[] request) {
         seen(service);
-        trace(method, request);
+        trace(service, method, request);
         return inner.callStream(service, method, request);
     }
 
     public byte[] callSync(String service, String method, byte[] request) {
         seen(service);
-        trace(method, request);
+        trace(service, method, request);
         return inner.callSync(service, method, request);
     }
 

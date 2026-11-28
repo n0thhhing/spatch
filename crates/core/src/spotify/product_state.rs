@@ -18,6 +18,22 @@ pub fn decode(bytes: &[u8]) -> HashMap<String, String> {
         .collect()
 }
 
+/// The same reply with catalogue and type forced to premium.
+pub fn as_premium(bytes: &[u8]) -> Vec<u8> {
+    use super::wire::{bytes_field, string_field};
+    let mut out = Vec::new();
+    let mut values = decode(bytes);
+    values.insert("catalogue".into(), "premium".into());
+    values.insert("type".into(), "premium".into());
+    for (key, value) in values {
+        let mut pair = Vec::new();
+        string_field(&mut pair, 1, &key);
+        string_field(&mut pair, 2, &value);
+        bytes_field(&mut out, 1, &pair);
+    }
+    out
+}
+
 /// The keys that decide song details, playlists and the login hand-off, as one line for the log.
 pub fn summary(values: &HashMap<String, String>) -> String {
     ["country_code", "catalogue", "type", "product", "taste-onboarding-signin-eligible", "obfuscate-restricted-tracks"]
@@ -35,6 +51,19 @@ pub fn country(values: &HashMap<String, String>) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::super::wire::{bytes_field, string_field};
+
+    #[test]
+    fn spoofing_sets_only_the_two_premium_keys() {
+        use super::super::wire::bytes_field;
+        let mut pair = Vec::new();
+        super::super::wire::string_field(&mut pair, 1, "catalogue");
+        super::super::wire::string_field(&mut pair, 2, "free");
+        let mut reply = Vec::new();
+        bytes_field(&mut reply, 1, &pair);
+        let values = super::decode(&super::as_premium(&reply));
+        assert_eq!(values.get("catalogue").map(String::as_str), Some("premium"));
+        assert_eq!(values.get("type").map(String::as_str), Some("premium"));
+    }
 
     #[test]
     fn pairs_are_read_and_summarised() {

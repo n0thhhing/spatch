@@ -84,7 +84,22 @@ fn describe(env: &mut JNIEnv, error: jni::errors::Error) -> String {
 
 /// One request to a core service; blocks until it answers. Never call on the UI thread.
 pub fn call(service: &str, method: &str, request: &[u8]) -> Result<Vec<u8>, String> {
-    call_with_timeout(service, method, request, std::time::Duration::from_secs(8))
+    let reply = call_with_timeout(service, method, request, std::time::Duration::from_secs(8))?;
+    // An experiment: present this account to Spatch as premium and see whether the premium path is
+    // taken. Only Spatch's own reading of the state changes; Spotify still sees the real account.
+    if SPOOF_PREMIUM.load(std::sync::atomic::Ordering::Relaxed)
+        && service == crate::spotify::product_state::SERVICE && method == "GetValues" {
+        return Ok(crate::spotify::product_state::as_premium(&reply));
+    }
+    Ok(reply)
+}
+
+/// Whether Spatch rewrites its own view of the product state to premium.
+pub static SPOOF_PREMIUM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets the spoof from the settings row.
+pub fn set_spoof_premium(on: bool) {
+    SPOOF_PREMIUM.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn call_with_timeout(service: &str, method: &str, request: &[u8], wait: std::time::Duration) -> Result<Vec<u8>, String> {
