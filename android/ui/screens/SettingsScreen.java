@@ -297,12 +297,14 @@ final class SettingsScreen {
                 SpatchUi.previewTest(uri);
                 ui.toast("Fetching the preview");
             });
-            ui.controls.settingsAction(developer, "Record audio to WAV", "Save what is playing to spatch-recording.wav in the cache", () -> {
-                boolean on = !ui.prefs.getBoolean("recording", false);
-                ui.prefs.edit().putBoolean("recording", on).apply();
-                SpatchUi.record(on);
-                ui.toast(on ? "Recording, saved to the app's files folder" : "Stopped recording");
-            });
+            ui.controls.settingsAction(developer, "Record audio to WAV",
+                ui.prefs.getBoolean("recording", false) ? "Recording now, tap to stop (saves to Music/Spatch)" : "Save what is playing to Music/Spatch",
+                () -> {
+                    boolean on = !ui.prefs.getBoolean("recording", false);
+                    ui.prefs.edit().putBoolean("recording", on).apply();
+                    SpatchUi.record(on);
+                    ui.toast(on ? "Recording, saved to Music/Spatch" : "Stopped recording");
+                });
             ui.controls.settingsAction(developer, "Playback diagnostics", "Connection, playback and audio effects", () -> {
                 String report = "Build " + SpatchUi.nativeBuild() + "\nAndroid " + android.os.Build.VERSION.SDK_INT
                     + "\nPlaying " + ui.playing + " · buffering " + ui.buffering
