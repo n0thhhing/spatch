@@ -593,7 +593,9 @@ mod native_hook {
     fn feed_from_slot(slot: &StreamSlot, audio_data: *const c_void, num_frames: i32) {
         let direct = DIRECT_ENABLED.load(Ordering::Relaxed);
         let capture = crate::lyric_gen::CAPTURE_ON.load(Ordering::Relaxed);
-        if !(direct || capture) || audio_data.is_null() || num_frames <= 0 {
+        // A recording is a consumer in its own right, so it must not depend on the visualizer.
+        let recording = recorder::ON.load(Ordering::Acquire);
+        if !(direct || capture || recording) || audio_data.is_null() || num_frames <= 0 {
             return;
         }
         let frames = num_frames as usize;
@@ -614,11 +616,8 @@ mod native_hook {
             };
             crate::lyric_gen::push(frames, rate, mono);
         }
-        if !direct {
-            return;
-        }
         // The recorder gets the raw interleaved buffer, before any downmix.
-        if recorder::ON.load(Ordering::Acquire) {
+        if recording {
             match fmt {
                 2 => recorder::write_f32(unsafe { std::slice::from_raw_parts(audio_data as *const f32, total) }),
                 4 => recorder::write_i32(unsafe { std::slice::from_raw_parts(audio_data as *const i32, total) }),
@@ -800,6 +799,8 @@ pub mod recorder {
     }
 
     pub fn start(path: &str, rate: i32, channels: u16) -> Result<(), String> {
+        // The tap is only installed when the visualizer is on, so a recording must ask for it itself.
+        super::install();
         // Stop the previous recording first, so its handle cannot leak or be half-finalised.
         let _ = stop();
         let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;

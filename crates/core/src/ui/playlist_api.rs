@@ -439,10 +439,15 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeDecryptTest(mut env: JNIEnv, _
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativePreview(mut env: JNIEnv, _: JClass, uri: JString) -> jbyteArray {
     let Some(uri) = read(&mut env, &uri) else { return std::ptr::null_mut() };
-    let preview = match crate::spotify::metadata::preview_id(&uri, "US", "free") {
-        Ok(id) => id,
-        Err(e) => return packed_strings(&env, &[format!("no preview id: {e}")]),
-    };
+    // The id is only needed the first time; keep it per track so a deck can be filled without a session.
+    let cache_key = format!("preview-id:{}", uri);
+    let mut preview = crate::cache::get(&cache_key).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    if preview.is_empty() {
+        match crate::spotify::metadata::preview_id(&uri, "US", "free") {
+            Ok(id) => { crate::cache::put(&cache_key, id.as_bytes()); preview = id; }
+            Err(e) => return packed_strings(&env, &[format!("no preview id: {e}")]),
+        }
+    }
     let Some(dir) = crate::cache::dir() else { return packed_strings(&env, &["no cache dir".into()]) };
     let bytes = match bridge::fetch_bytes(&format!("https://p.scdn.co/mp3-preview/{preview}")) {
         Ok(bytes) if bytes.len() > 1024 => bytes,
