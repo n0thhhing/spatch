@@ -400,9 +400,11 @@ final class HomeScreen {
         private final boolean tides = ui.prefs.getInt("hero_wave_style", 1) == 1;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
-        private final float[] targets = new float[WAVE_POINTS], wave = new float[WAVE_POINTS], shaped = new float[WAVE_POINTS];
-        private final float[][] levels = new float[LAYERS][TIDE_POINTS];
-        private final float[] reach = {1f, .8f, .56f}, gain = {1f, 1.15f, 1.4f}; // high notes are quieter, so lifted
+        private final float[] targets = new float[WAVE_POINTS], shaped = new float[WAVE_POINTS];
+        /** The eased heights: Wave's twelve, or Tides' eight for each layer one after another. */
+        private final float[] levels = new float[LAYERS * TIDE_POINTS];
+        private final float[] reach = {1f, .86f, .72f}, gain = {1f, 1.15f, 1.4f}; // high notes are quieter, so lifted
+        private final float[] drift = {2.1f, -2.7f, 3.4f}; // radians a second; opposite ways, so the layers cross
         private final int[] alpha = {0x40, 0x66, 0xa6};
         private final String[][] uniforms = {{"backA", "backB"}, {"midA", "midB"}, {"frontA", "frontB"}};
         private android.graphics.Shader shader;
@@ -456,13 +458,13 @@ final class HomeScreen {
                 float want = !run ? 0f : live
                     ? Math.min(1f, .1f + 1.1f * Math.max(0f, targets[i]))
                     : .5f + .24f * (float) Math.sin(t * 2.2f + i * .7f) + .14f * (float) Math.sin(t * 1.3f - i * .4f);
-                wave[i] = ease(wave[i], want, dt);
-                peak = Math.max(peak, wave[i]);
+                levels[i] = ease(levels[i], want, dt);
+                peak = Math.max(peak, levels[i]);
             }
             // Tapered to nothing at both ends, so the card's corners never cut the wave off.
             for (int i = 0; i < WAVE_POINTS; i++) {
                 float across = Math.max(0f, (float) Math.sin(Math.PI * i / (WAVE_POINTS - 1)));
-                shaped[i] = wave[i] * (float) Math.pow(across, .6) * .82f;
+                shaped[i] = levels[i] * (float) Math.pow(across, .6) * .82f;
             }
             return peak;
         }
@@ -471,19 +473,31 @@ final class HomeScreen {
             float peak = 0f;
             int share = Audio.BANDS.length / LAYERS, inner = TIDE_POINTS - 2;
             for (int k = 0; k < LAYERS; k++) {
+                // How loud this layer's third of the spectrum is; with no audio to read, a slow breathing.
+                float mean = 0f;
+                if (live) {
+                    for (int band = k * share; band < (k + 1) * share; band++) mean += Audio.BANDS[band];
+                    mean /= share;
+                }
+                float energy = live ? Math.min(1f, .15f + gain[k] * mean + (k == 0 ? .25f * Audio.kick : 0f))
+                    : .62f + .2f * (float) Math.sin(t * 1.3f + k * 2f);
                 for (int i = 1; i <= inner; i++) {
                     float want = 0f;
-                    if (live) {
-                        // This layer's third of the spectrum, spread across the card.
-                        int from = k * share + (i - 1) * share / inner, to = k * share + i * share / inner;
-                        for (int band = from; band < to; band++) want += Audio.BANDS[band];
-                        want = Math.min(1f, .12f + gain[k] * want / Math.max(1, to - from));
-                    } else if (run) {
-                        // No audio to read: a slow swell, each layer drifting at its own pace.
-                        want = .5f + .24f * (float) Math.sin(t * (1.6f + .5f * k) + i * 1.1f + k * 2f) + .12f * (float) Math.sin(t * 1.1f - i * .6f);
+                    if (run) {
+                        // Crests that travel along the card: levels alone sit close together and read as flat stripes.
+                        float swell = .55f + .45f * (float) Math.sin(t * drift[k] + i * 1.9f + k * 2.1f);
+                        float detail = 0f;
+                        if (live) {
+                            int from = k * share + (i - 1) * share / inner, to = k * share + i * share / inner;
+                            for (int band = from; band < to; band++) detail += Audio.BANDS[band];
+                            detail = gain[k] * (detail / Math.max(1, to - from) - mean);
+                        }
+                        float round = (float) Math.sqrt(Math.sin(Math.PI * i / (TIDE_POINTS - 1)));
+                        want = round * Math.max(.06f, Math.min(1f, energy * swell + 1.5f * detail));
                     }
-                    levels[k][i] = ease(levels[k][i], want, dt);
-                    peak = Math.max(peak, levels[k][i]);
+                    int at = k * TIDE_POINTS + i;
+                    levels[at] = ease(levels[at], want, dt);
+                    peak = Math.max(peak, levels[at]);
                 }
             }
             return peak;
@@ -500,10 +514,10 @@ final class HomeScreen {
             if (tides) {
                 rs.setFloatUniform("glowPx", ui.dp(3));
                 for (int k = 0; k < LAYERS; k++) {
-                    float[] v = levels[k];
-                    float tall = reach[k] * .78f; // room above the tallest crest for its glow to fade out
-                    rs.setFloatUniform(uniforms[k][0], v[0] * tall, v[1] * tall, v[2] * tall, v[3] * tall);
-                    rs.setFloatUniform(uniforms[k][1], v[4] * tall, v[5] * tall, v[6] * tall, v[7] * tall);
+                    int at = k * TIDE_POINTS;
+                    float tall = reach[k] * .84f; // room above the tallest crest for its glow to fade out
+                    rs.setFloatUniform(uniforms[k][0], levels[at] * tall, levels[at + 1] * tall, levels[at + 2] * tall, levels[at + 3] * tall);
+                    rs.setFloatUniform(uniforms[k][1], levels[at + 4] * tall, levels[at + 5] * tall, levels[at + 6] * tall, levels[at + 7] * tall);
                 }
             } else {
                 float[] v = shaped; // already short of the top, leaving the glow some room
@@ -523,14 +537,14 @@ final class HomeScreen {
             float step = (w - 2 * left) / (TIDE_POINTS - 1);
             for (int k = 0; k < LAYERS; k++) {
                 // Leaning each layer a little keeps the crests of different layers from lining up.
-                curve(levels[k], h * reach[k], left, step, (k - 1) * step * .3f, h);
+                curve(levels, k * TIDE_POINTS, TIDE_POINTS, h * reach[k], left, step, (k - 1) * step * .3f, h);
                 fill.setColor((ui.accent & 0x00ffffff) | alpha[k] << 24);
                 c.drawPath(path, fill);
             }
         }
 
         private void drawWave(Canvas c, float left, float w, float h) {
-            curve(shaped, h, left, (w - 2 * left) / (WAVE_POINTS - 1), 0f, h);
+            curve(shaped, 0, WAVE_POINTS, h, left, (w - 2 * left) / (WAVE_POINTS - 1), 0f, h);
             if (shade == null || shadeColor != ui.accent || shadeHeight != (int) h) {
                 shadeColor = ui.accent;
                 shadeHeight = (int) h;
@@ -545,14 +559,14 @@ final class HomeScreen {
         }
 
         /** Sets `path` to a Catmull-Rom curve through the levels, from the bottom edge and back to it. */
-        private void curve(float[] v, float tall, float left, float step, float lean, float h) {
-            int last = v.length - 1;
+        private void curve(float[] v, int from, int count, float tall, float left, float step, float lean, float h) {
+            int last = count - 1;
             path.rewind();
             path.moveTo(left, h);
             for (int i = 0; i < last; i++) {
                 float x0 = left + step * i + (i == 0 ? 0 : lean), x1 = left + step * (i + 1) + (i + 1 == last ? 0 : lean);
-                float y0 = h - v[i] * tall, y1 = h - v[i + 1] * tall;
-                float before = h - v[Math.max(0, i - 1)] * tall, after = h - v[Math.min(last, i + 2)] * tall;
+                float y0 = h - v[from + i] * tall, y1 = h - v[from + i + 1] * tall;
+                float before = h - v[from + Math.max(0, i - 1)] * tall, after = h - v[from + Math.min(last, i + 2)] * tall;
                 float third = (x1 - x0) / 3f;
                 path.cubicTo(x0 + third, Math.min(h, y0 + (y1 - before) / 6f), x1 - third, Math.min(h, y1 - (after - y0) / 6f), x1, y1);
             }
