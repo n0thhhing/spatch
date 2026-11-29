@@ -606,11 +606,15 @@ public final class SpatchUi extends FrameLayout {
     GradientDrawable bgRound(View v, float radiusDp, ColorOf color) {
         GradientDrawable d = round(color.get(), radiusDp);
         v.setBackground(d);
-        colored(v, () -> d.setColor(color.get()));
+        // Its own slot: a later colored() on the same view (for its text, say) must not drop the background's hook,
+        // or the background keeps the colour it was built with when the theme or palette changes.
+        Runnable paint = () -> d.setColor(color.get());
+        v.setTag(R_BG, paint);
         return d;
     }
 
     static void recolorView(View v) {
+        if (v.getTag(R_BG) instanceof Runnable) ((Runnable) v.getTag(R_BG)).run();
         if (v.getTag(R_COLOR) instanceof Runnable) ((Runnable) v.getTag(R_COLOR)).run();
         v.invalidate();
         if (v instanceof ViewGroup) {
@@ -1874,6 +1878,7 @@ public final class SpatchUi extends FrameLayout {
 
     /** View tag key for the now-playing chip's position (any id unique to this file). */
     static final int R_COLOR = 0x7f5a0002;
+    static final int R_BG = 0x7f5a0003;
     final java.util.ArrayDeque<MediaEntry> pageStack = new java.util.ArrayDeque<>();
 
 
