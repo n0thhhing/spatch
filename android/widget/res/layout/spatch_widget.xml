@@ -2,7 +2,7 @@
 <!-- Spatch widget, 4x2. The cover is the whole widget, fading into its own colour under the title and controls; playing bars and
      the heart sit in the top corners. Ids are Spotify's own names (src/resources.rs) or Android's; colours, covers, the
      fade and glyphs are set at run time (SpatchWidget). -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/spatch_widget_bg" android:clipToOutline="true">
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/spatch_widget_bg" android:clipToOutline="true" android:animateLayoutChanges="true">
     <ViewFlipper android:id="@+id/metadata" android:layout_width="match_parent" android:layout_height="match_parent" android:inAnimation="@anim/spatch_widget_in" android:outAnimation="@anim/spatch_widget_out" android:measureAllChildren="true">
         <ImageView android:id="@+id/artwork" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/spatch_widget_art" android:scaleType="centerCrop" android:src="@drawable/spatch_widget_art" android:contentDescription="Album art" />
         <ImageView android:id="@+id/thumbnail" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/spatch_widget_art" android:scaleType="centerCrop" android:src="@drawable/spatch_widget_art" android:contentDescription="Album art" />
@@ -26,13 +26,13 @@
             </LinearLayout>
         </ViewFlipper>
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:clipChildren="false" android:clipToPadding="false">
-            <ImageView android:id="@+id/previous_button" android:stateListAnimator="@animator/spatch_widget_nudge_prev" android:background="@drawable/spatch_widget_skip_prev" android:layout_width="40dp" android:layout_height="40dp" android:padding="0dp" android:src="@android:drawable/ic_media_previous" android:contentDescription="Previous" />
+            <ImageView android:id="@+id/previous_button" android:stateListAnimator="@animator/spatch_widget_nudge_prev" android:layout_width="40dp" android:layout_height="40dp" android:padding="0dp" android:src="@android:drawable/ic_media_previous" android:contentDescription="Previous" />
             <FrameLayout android:id="@+id/play_button" android:stateListAnimator="@animator/spatch_widget_press" android:layout_width="60dp" android:layout_height="60dp" android:layout_marginHorizontal="6dp" android:contentDescription="Play or pause">
                 <ProgressBar android:id="@+id/image" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminateOnly="true" android:indeterminateDrawable="@drawable/spatch_widget_to_pause" android:importantForAccessibility="no" />
                 <ProgressBar android:id="@+id/spinner" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminateOnly="true" android:indeterminateDrawable="@drawable/spatch_widget_to_play" android:importantForAccessibility="no" android:visibility="gone" />
                 <ImageView android:id="@+id/icon" android:layout_width="28dp" android:layout_height="28dp" android:layout_gravity="center" android:src="@android:drawable/ic_media_play" android:importantForAccessibility="no" />
             </FrameLayout>
-            <ImageView android:id="@+id/next_button" android:stateListAnimator="@animator/spatch_widget_nudge_next" android:background="@drawable/spatch_widget_skip_next" android:layout_width="40dp" android:layout_height="40dp" android:padding="0dp" android:src="@android:drawable/ic_media_next" android:contentDescription="Next" />
+            <ImageView android:id="@+id/next_button" android:stateListAnimator="@animator/spatch_widget_nudge_next" android:layout_width="40dp" android:layout_height="40dp" android:padding="0dp" android:src="@android:drawable/ic_media_next" android:contentDescription="Next" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

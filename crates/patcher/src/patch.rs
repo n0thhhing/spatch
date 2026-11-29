@@ -213,6 +213,7 @@ macro_rules! res {
 const WIDGET_RES: &[(&str, &str, &str)] = &[
     res!("anim", "spatch_widget_in"),
     res!("anim", "spatch_widget_out"),
+    res!("animator", "spatch_widget_hold"),
     res!("animator", "spatch_widget_nudge_next"),
     res!("animator", "spatch_widget_nudge_prev"),
     res!("animator", "spatch_widget_press"),
