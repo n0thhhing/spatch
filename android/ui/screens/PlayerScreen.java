@@ -543,13 +543,19 @@ final class PlayerScreen {
                 float radius = side * 0.52f;
                 float dir = forward ? 1f : -1f;
                 path.rewind();
-                for (int i = 0; i <= 96; i++) {
-                    double a = i * Math.PI / 48.0;
+                // The lobed back, from the lower corner round to the upper one.
+                for (int i = 0; i <= 48; i++) {
+                    double a = Math.PI * (2.0 / 3.0 + i / 72.0);
                     float r = radius * (0.84f + 0.16f * (float) Math.cos(3.0 * a));
                     float x = dir * (float) Math.cos(a) * r;
                     float y = (float) Math.sin(a) * r;
                     if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
                 }
+                // The front draws in from both corners to a rounded point.
+                float fx = dir * radius;
+                path.cubicTo(fx * -.24f, radius * -1.016f, fx * .30f, radius * -.66f, fx * .74f, radius * -.34f);
+                path.cubicTo(fx * 1.03f, radius * -.13f, fx * 1.03f, radius * .13f, fx * .74f, radius * .34f);
+                path.cubicTo(fx * .30f, radius * .66f, fx * -.24f, radius * 1.016f, fx * -.5f, radius * .866f);
                 path.close();
             }
             paint.setColor((ui.ink & 0x00ffffff) | (Math.round(0x2c * alpha) << 24));
