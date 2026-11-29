@@ -122,13 +122,12 @@ final class HomeScreen {
         scrim.setBackground(scrimBg);
         ui.colored(scrim, () -> scrimBg.setColors(new int[]{ui.surf & 0x00ffffff, (ui.surf & 0x00ffffff) | 0xc8000000, ui.surf}));
         hero.addView(scrim, new FrameLayout.LayoutParams(-1, ui.dp(130), Gravity.BOTTOM));
-        boolean wave = ui.pref("hero_wave", false);
-        if (wave) {
+        if (ui.pref("hero_wave", false)) {
             ui.heroWave = new HeroWave();
             hero.addView(ui.heroWave, new FrameLayout.LayoutParams(-1, ui.dp(38), Gravity.BOTTOM));
         }
         LinearLayout words = ui.column();
-        words.setPadding(ui.dp(18), 0, ui.dp(84), ui.dp(wave ? 40 : 16));
+        words.setPadding(ui.dp(18), 0, ui.dp(84), ui.dp(16));
         ui.heroTitle = ui.text("", 26, () -> ui.ink, true);
         ui.heroArtist = ui.text("", 14, () -> ui.inkDim, false);
         ui.oneLine(ui.heroTitle); ui.oneLine(ui.heroArtist);
@@ -139,7 +138,7 @@ final class HomeScreen {
         PlayButton heroPlay = ui.controls.new PlayButton();
         heroPlay.set(ui.pending != null ? ui.pending : ui.playing);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(ui.dp(58), ui.dp(58), Gravity.BOTTOM | Gravity.END);
-        hp.setMargins(0, 0, ui.dp(16), ui.dp(wave ? 38 : 14));
+        hp.setMargins(0, 0, ui.dp(16), ui.dp(14));
         hero.addView(heroPlay, hp);
         View heroBar = new View(ui.activity) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -391,7 +390,7 @@ final class HomeScreen {
      * The optional mini visualizer along the foot of the Home hero, in one of two styles. Wave is a single glowing
      * crest through the bass-weighted levels the player's ring reads from the core. Tides is three see-through waves,
      * the low notes at the back, the middle ones between and the high ones in front. Both rise from the bottom edge,
-     * run down to nothing short of the card's rounded corners and stay below the title; a shader draws them where GPU
+     * run down to nothing short of the card's rounded corners, behind the title; a shader draws them where GPU
      * effects are available, plain paths elsewhere. On pause they ease flat and then stop drawing; hidden, or under
      * the player, they don't draw at all.
      */
