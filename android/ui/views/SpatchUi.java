@@ -2496,8 +2496,8 @@ public final class SpatchUi extends FrameLayout {
         }
 
         private void syncSpin() {
-            // Off by default: turning without end keeps an idle playlist page redrawing about 60 times a second.
-            if (isAttachedToWindow() && getWindowVisibility() == VISIBLE && motion() && pref("sticker_spin", false)) {
+            // On by default. Turning without end keeps an idle playlist page redrawing about 60 times a second.
+            if (isAttachedToWindow() && getWindowVisibility() == VISIBLE && motion() && pref("sticker_spin", true)) {
                 if (spinAnim == null) {
                     spinAnim = android.animation.ValueAnimator.ofFloat(0f, 360f);
                     spinAnim.setDuration(22_000L);

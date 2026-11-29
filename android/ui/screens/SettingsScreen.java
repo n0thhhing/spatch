@@ -92,7 +92,7 @@ final class SettingsScreen {
                 ui.controls.choice(visuals, "Mote amount", new String[]{"Few", "Normal", "Many"}, "motes_amount", 1, false);
                 ui.controls.choice(visuals, "Mote shapes", new String[]{"Dots", "Stars", "Hearts", "Mix"}, "motes_shape", 0, false);
             }
-            ui.controls.toggle(visuals, "Rotating stickers", "The shapes behind playlist headers turn slowly. Keeps the page redrawing, so it uses some battery", "sticker_spin", false, false);
+            ui.controls.toggle(visuals, "Rotating stickers", "The shapes behind playlist headers turn slowly. Keeps the page redrawing, so it uses some battery", "sticker_spin", true, false);
 
             LinearLayout playerLayout = ui.controls.card(page, "Player layout & buttons");
             ui.controls.toggle(playerLayout, "Allow rotation", "Rotate into landscape with lyrics and Up next beside the cover", "rotate", false, false, ui.playerScreen::applyRotation);
