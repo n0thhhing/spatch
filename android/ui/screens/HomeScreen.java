@@ -115,7 +115,7 @@ final class HomeScreen {
         hero.setClipToOutline(true);
         ui.heroArt = ui.artwork.new Art(Art.WIDE, false);
         ui.heroArt.crossfade = true;
-        if (ui.motion()) { ui.heroArt.setScaleX(1.18f); ui.heroArt.setScaleY(1.18f); }
+        if (ui.motion()) { ui.heroArt.setScaleX(1.25f); ui.heroArt.setScaleY(1.25f); }
         hero.addView(ui.heroArt, new FrameLayout.LayoutParams(-1, -1));
         View scrim = new View(ui.activity);
         GradientDrawable scrimBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{ui.surf & 0x00ffffff, (ui.surf & 0x00ffffff) | 0xc8000000, ui.surf});
@@ -270,13 +270,24 @@ final class HomeScreen {
         android.widget.ScrollView scroll = ui.scrolling(page);
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
             ui.dockUi.scrollDock(y - oldY, y <= 0);
-            if (ui.motion() && ui.heroArt != null) {
-                // Never slide further than the enlarged art overhangs the card, or its top edge shows a gap.
-                float overhang = ui.heroArt.getHeight() * (ui.heroArt.getScaleY() - 1f) / 2f;
-                ui.heroArt.setTranslationY(Math.max(0f, Math.min(overhang, y * 0.35f)));
-            }
+            slideHeroArt(y);
         });
+        // The art rests off centre, so it needs placing once it has a size, before any scrolling.
+        if (ui.heroArt != null) ui.heroArt.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> slideHeroArt(scroll.getScrollY()));
         return scroll;
+    }
+
+    /**
+     * The hero's parallax: the enlarged art slides from its upper limit to its lower one over the whole time the card
+     * takes to scroll off, and never past what it overhangs the card by, which would show a gap.
+     */
+    private void slideHeroArt(int scrolled) {
+        if (!ui.motion() || ui.heroArt == null) return;
+        View card = (View) ui.heroArt.getParent();
+        if (card == null || card.getBottom() <= 0) return;
+        float overhang = ui.heroArt.getHeight() * (ui.heroArt.getScaleY() - 1f) / 2f;
+        float gone = Math.max(0f, Math.min(1f, scrolled / (float) card.getBottom()));
+        ui.heroArt.setTranslationY(overhang * (2f * gone - 1f));
     }
 
     List<MediaEntry> recent = new ArrayList<>();
