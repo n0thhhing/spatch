@@ -122,12 +122,13 @@ final class HomeScreen {
         scrim.setBackground(scrimBg);
         ui.colored(scrim, () -> scrimBg.setColors(new int[]{ui.surf & 0x00ffffff, (ui.surf & 0x00ffffff) | 0xc8000000, ui.surf}));
         hero.addView(scrim, new FrameLayout.LayoutParams(-1, ui.dp(130), Gravity.BOTTOM));
-        if (ui.pref("hero_wave", false)) {
+        boolean wave = ui.pref("hero_wave", false);
+        if (wave) {
             ui.heroWave = new HeroWave();
-            hero.addView(ui.heroWave, new FrameLayout.LayoutParams(-1, ui.dp(56), Gravity.BOTTOM));
+            hero.addView(ui.heroWave, new FrameLayout.LayoutParams(-1, ui.dp(38), Gravity.BOTTOM));
         }
         LinearLayout words = ui.column();
-        words.setPadding(ui.dp(18), 0, ui.dp(84), ui.dp(16));
+        words.setPadding(ui.dp(18), 0, ui.dp(84), ui.dp(wave ? 40 : 16));
         ui.heroTitle = ui.text("", 26, () -> ui.ink, true);
         ui.heroArtist = ui.text("", 14, () -> ui.inkDim, false);
         ui.oneLine(ui.heroTitle); ui.oneLine(ui.heroArtist);
@@ -138,7 +139,7 @@ final class HomeScreen {
         PlayButton heroPlay = ui.controls.new PlayButton();
         heroPlay.set(ui.pending != null ? ui.pending : ui.playing);
         FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(ui.dp(58), ui.dp(58), Gravity.BOTTOM | Gravity.END);
-        hp.setMargins(0, 0, ui.dp(16), ui.dp(14));
+        hp.setMargins(0, 0, ui.dp(16), ui.dp(wave ? 38 : 14));
         hero.addView(heroPlay, hp);
         View heroBar = new View(ui.activity) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -270,7 +271,11 @@ final class HomeScreen {
         android.widget.ScrollView scroll = ui.scrolling(page);
         scroll.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
             ui.dockUi.scrollDock(y - oldY, y <= 0);
-            if (ui.motion() && ui.heroArt != null) ui.heroArt.setTranslationY(Math.min(ui.dp(28), Math.max(0f, y * 0.35f)));
+            if (ui.motion() && ui.heroArt != null) {
+                // Never slide further than the enlarged art overhangs the card, or its top edge shows a gap.
+                float overhang = ui.heroArt.getHeight() * (ui.heroArt.getScaleY() - 1f) / 2f;
+                ui.heroArt.setTranslationY(Math.max(0f, Math.min(overhang, y * 0.35f)));
+            }
         });
         return scroll;
     }
@@ -383,17 +388,25 @@ final class HomeScreen {
     }
 
     /**
-     * The optional mini visualizer along the foot of the Home hero: a soft wave through the music's levels (the same
-     * bass-weighted bars the player's ring reads from the core), drawn above the scrim and behind the title. On pause it
-     * eases flat and then stops drawing; hidden, or under the player, it doesn't draw at all.
+     * The optional mini visualizer along the foot of the Home hero, in one of two styles. Wave is a single glowing
+     * crest through the bass-weighted levels the player's ring reads from the core. Tides is three see-through waves,
+     * the low notes at the back, the middle ones between and the high ones in front. Both rise from the bottom edge,
+     * run down to nothing short of the card's rounded corners and stay below the title; a shader draws them where GPU
+     * effects are available, plain paths elsewhere. On pause they ease flat and then stop drawing; hidden, or under
+     * the player, they don't draw at all.
      */
     private final class HeroWave extends View {
-        private static final int POINTS = 12;
+        private static final int WAVE_POINTS = 12, LAYERS = 3, TIDE_POINTS = 8; // end points stay on the bottom edge
+        private final boolean tides = ui.prefs.getInt("hero_wave_style", 1) == 1;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path(), crest = new Path(); // the filled shape, and just its top edge for the line
-        private final float[] targets = new float[POINTS], levels = new float[POINTS];
+        private final Path path = new Path();
+        private final float[] targets = new float[WAVE_POINTS], wave = new float[WAVE_POINTS], shaped = new float[WAVE_POINTS];
+        private final float[][] levels = new float[LAYERS][TIDE_POINTS];
+        private final float[] reach = {1f, .8f, .56f}, gain = {1f, 1.15f, 1.4f}; // high notes are quieter, so lifted
+        private final int[] alpha = {0x40, 0x66, 0xa6};
+        private final String[][] uniforms = {{"backA", "backB"}, {"midA", "midB"}, {"frontA", "frontB"}};
+        private android.graphics.Shader shader;
         private android.graphics.LinearGradient shade;
-        private android.graphics.Shader waveShader;
         private int shadeColor, shadeHeight;
         private long lastFrame;
 
@@ -402,6 +415,7 @@ final class HomeScreen {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             edge.setStyle(Paint.Style.STROKE);
             edge.setStrokeWidth(ui.dp(1.5f));
+            edge.setStrokeCap(Paint.Cap.ROUND);
             ui.colored(this, this::invalidate);
         }
 
@@ -419,58 +433,129 @@ final class HomeScreen {
             boolean audio = run && ui.pref("audio", true);
             if (audio) Audio.want();
             boolean live = audio && Audio.ready(ui.activity) && (Audio.level > 0 || Audio.BANDS[0] + Audio.BANDS[8] > 0);
-            if (live) SpatchUi.nativeRing(POINTS, targets);
-            float t = now / 1000f, peak = 0f;
-            for (int i = 0; i < POINTS; i++) {
+            float t = now / 1000f;
+            float peak = tides ? stepTides(run, live, t, dt) : stepWave(run, live, t, dt);
+            if (peak < .004f) { lastFrame = 0; return; } // flat: nothing to draw, and no next frame asked for
+            float left = ui.dp(14);
+            if (!drawShader(c, left, w, h)) {
+                if (tides) drawTides(c, left, w, h); else drawWave(c, left, w, h);
+            }
+            if (isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
+        }
+
+        /** Rises quickly and falls gently, at the same pace at any frame rate. */
+        private float ease(float from, float to, float dt) {
+            return from + (to - from) * (1f - (float) Math.exp(-dt / (to > from ? .05f : .16f)));
+        }
+
+        private float stepWave(boolean run, boolean live, float t, float dt) {
+            if (live) SpatchUi.nativeRing(WAVE_POINTS, targets);
+            float peak = 0f;
+            for (int i = 0; i < WAVE_POINTS; i++) {
                 // No audio to read: a slow swell that still reads as music, like the player's ring.
                 float want = !run ? 0f : live
-                    ? Math.min(1f, .04f + 1.15f * (float) Math.pow(Math.max(0f, targets[i]), 1.05))
-                    : .22f + .14f * (float) Math.sin(t * 2.2f + i * .7f) + .08f * (float) Math.sin(t * 1.3f - i * .4f);
-                levels[i] += (want - levels[i]) * (1f - (float) Math.exp(-dt / (want > levels[i] ? .025f : .08f)));
-                peak = Math.max(peak, levels[i]);
+                    ? Math.min(1f, .1f + 1.1f * Math.max(0f, targets[i]))
+                    : .5f + .24f * (float) Math.sin(t * 2.2f + i * .7f) + .14f * (float) Math.sin(t * 1.3f - i * .4f);
+                wave[i] = ease(wave[i], want, dt);
+                peak = Math.max(peak, wave[i]);
             }
-            if (peak < .004f) { lastFrame = 0; return; } // flat: nothing to draw, and no next frame asked for
-            if (GpuFx.shaders(ui.prefs) && c.isHardwareAccelerated()) {
-                if (waveShader == null) waveShader = GpuFx.shader("spectrum");
-                if (waveShader != null) {
-                    android.graphics.RuntimeShader rs = (android.graphics.RuntimeShader) waveShader;
-                    rs.setFloatUniform("rect", 0f, 0f, w, h);
-                    rs.setFloatUniform("params", POINTS, .42f, .62f, ui.dp(4));
-                    rs.setFloatUniform("v0", levels[0] * .9f, levels[1] * .9f, levels[2] * .9f, levels[3] * .9f);
-                    rs.setFloatUniform("v1", levels[4] * .9f, levels[5] * .9f, levels[6] * .9f, levels[7] * .9f);
-                    rs.setFloatUniform("v2", levels[8] * .9f, levels[9] * .9f, levels[10] * .9f, levels[11] * .9f);
-                    rs.setFloatUniform("v3", 0f, 0f, 0f, 0f);
-                    rs.setColorUniform("tint", ui.accent);
-                    fill.setShader(rs);
-                    c.drawRect(0, 0, w, h, fill);
-                    fill.setShader(null);
-                    if (isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
-                    return;
+            // Tapered to nothing at both ends, so the card's corners never cut the wave off.
+            for (int i = 0; i < WAVE_POINTS; i++) {
+                float across = Math.max(0f, (float) Math.sin(Math.PI * i / (WAVE_POINTS - 1)));
+                shaped[i] = wave[i] * (float) Math.pow(across, .6) * .82f;
+            }
+            return peak;
+        }
+
+        private float stepTides(boolean run, boolean live, float t, float dt) {
+            float peak = 0f;
+            int share = Audio.BANDS.length / LAYERS, inner = TIDE_POINTS - 2;
+            for (int k = 0; k < LAYERS; k++) {
+                for (int i = 1; i <= inner; i++) {
+                    float want = 0f;
+                    if (live) {
+                        // This layer's third of the spectrum, spread across the card.
+                        int from = k * share + (i - 1) * share / inner, to = k * share + i * share / inner;
+                        for (int band = from; band < to; band++) want += Audio.BANDS[band];
+                        want = Math.min(1f, .12f + gain[k] * want / Math.max(1, to - from));
+                    } else if (run) {
+                        // No audio to read: a slow swell, each layer drifting at its own pace.
+                        want = .5f + .24f * (float) Math.sin(t * (1.6f + .5f * k) + i * 1.1f + k * 2f) + .12f * (float) Math.sin(t * 1.1f - i * .6f);
+                    }
+                    levels[k][i] = ease(levels[k][i], want, dt);
+                    peak = Math.max(peak, levels[k][i]);
                 }
             }
-            crest.rewind();
-            float px = 0, py = h - levels[0] * h * .9f;
-            crest.moveTo(px, py);
-            for (int i = 1; i < POINTS; i++) {
-                float x = w * i / (POINTS - 1), y = h - levels[i] * h * .9f;
-                crest.quadTo(px, py, (px + x) / 2f, (py + y) / 2f);
-                px = x; py = y;
+            return peak;
+        }
+
+        /** False when GPU effects are off or unavailable, or the shader didn't compile: the caller draws paths. */
+        private boolean drawShader(Canvas c, float left, float w, float h) {
+            if (android.os.Build.VERSION.SDK_INT < 33 || !GpuFx.shaders(ui.prefs) || !c.isHardwareAccelerated()) return false;
+            if (shader == null) shader = GpuFx.shader(tides ? "tides" : "spectrum");
+            if (shader == null) return false;
+            android.graphics.RuntimeShader rs = (android.graphics.RuntimeShader) shader;
+            rs.setFloatUniform("rect", left, 0f, w - 2 * left, h);
+            rs.setColorUniform("tint", ui.accent);
+            if (tides) {
+                rs.setFloatUniform("glowPx", ui.dp(3));
+                for (int k = 0; k < LAYERS; k++) {
+                    float[] v = levels[k];
+                    float tall = reach[k] * .78f; // room above the tallest crest for its glow to fade out
+                    rs.setFloatUniform(uniforms[k][0], v[0] * tall, v[1] * tall, v[2] * tall, v[3] * tall);
+                    rs.setFloatUniform(uniforms[k][1], v[4] * tall, v[5] * tall, v[6] * tall, v[7] * tall);
+                }
+            } else {
+                float[] v = shaped; // already short of the top, leaving the glow some room
+                rs.setFloatUniform("params", WAVE_POINTS, .46f, .7f, ui.dp(4));
+                rs.setFloatUniform("v0", v[0], v[1], v[2], v[3]);
+                rs.setFloatUniform("v1", v[4], v[5], v[6], v[7]);
+                rs.setFloatUniform("v2", v[8], v[9], v[10], v[11]);
+                rs.setFloatUniform("v3", 0f, 0f, 0f, 0f);
             }
-            crest.lineTo(w, py);
-            path.set(crest);
-            path.lineTo(w, h);
-            path.lineTo(0, h);
-            path.close();
+            fill.setShader(rs);
+            c.drawRect(0, 0, w, h, fill);
+            fill.setShader(null);
+            return true;
+        }
+
+        private void drawTides(Canvas c, float left, float w, float h) {
+            float step = (w - 2 * left) / (TIDE_POINTS - 1);
+            for (int k = 0; k < LAYERS; k++) {
+                // Leaning each layer a little keeps the crests of different layers from lining up.
+                curve(levels[k], h * reach[k], left, step, (k - 1) * step * .3f, h);
+                fill.setColor((ui.accent & 0x00ffffff) | alpha[k] << 24);
+                c.drawPath(path, fill);
+            }
+        }
+
+        private void drawWave(Canvas c, float left, float w, float h) {
+            curve(shaped, h, left, (w - 2 * left) / (WAVE_POINTS - 1), 0f, h);
             if (shade == null || shadeColor != ui.accent || shadeHeight != (int) h) {
                 shadeColor = ui.accent;
                 shadeHeight = (int) h;
-                shade = new android.graphics.LinearGradient(0, 0, 0, h, (ui.accent & 0x00ffffff) | 0x66000000, ui.accent & 0x00ffffff, android.graphics.Shader.TileMode.CLAMP);
+                shade = new android.graphics.LinearGradient(0, 0, 0, h, (ui.accent & 0x00ffffff) | 0x80000000, (ui.accent & 0x00ffffff) | 0x14000000, android.graphics.Shader.TileMode.CLAMP);
             }
+            fill.setColor(0xff000000);
             fill.setShader(shade);
             c.drawPath(path, fill);
-            edge.setColor((ui.accent & 0x00ffffff) | 0x99000000);
-            c.drawPath(crest, edge);
-            if (isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
+            fill.setShader(null);
+            edge.setColor((ui.accent & 0x00ffffff) | 0xb3000000);
+            c.drawPath(path, edge); // left open along the bottom, so only the crest is outlined
+        }
+
+        /** Sets `path` to a Catmull-Rom curve through the levels, from the bottom edge and back to it. */
+        private void curve(float[] v, float tall, float left, float step, float lean, float h) {
+            int last = v.length - 1;
+            path.rewind();
+            path.moveTo(left, h);
+            for (int i = 0; i < last; i++) {
+                float x0 = left + step * i + (i == 0 ? 0 : lean), x1 = left + step * (i + 1) + (i + 1 == last ? 0 : lean);
+                float y0 = h - v[i] * tall, y1 = h - v[i + 1] * tall;
+                float before = h - v[Math.max(0, i - 1)] * tall, after = h - v[Math.min(last, i + 2)] * tall;
+                float third = (x1 - x0) / 3f;
+                path.cubicTo(x0 + third, Math.min(h, y0 + (y1 - before) / 6f), x1 - third, Math.min(h, y1 - (after - y0) / 6f), x1, y1);
+            }
         }
     }
 

@@ -1,0 +1,60 @@
+// Layered tides (Home hero visualizer): three see-through waves composited in one pass, back to front, each with a
+// soft depth gradient, a fine anti-aliased crest and a faint glow above it. Each layer is a Catmull-Rom curve
+// through eight levels (two vectors); the two end levels are zero, so every wave runs down to the bottom edge.
+uniform float4 rect;   // x = left, y = top, z = width, w = height
+uniform float glowPx;
+uniform float4 backA, backB, midA, midB, frontA, frontB;
+layout(color) uniform half4 tint;
+
+float hash(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+
+float pointAt(float4 a, float4 b, float i) {
+  float4 q = i < 3.5 ? a : b;
+  float c = i < 3.5 ? i : i - 4.0;
+  return c < 0.5 ? q.x : c < 1.5 ? q.y : c < 2.5 ? q.z : q.w;
+}
+
+// The level at u (0..1 across the wave); `lean` moves the crests sideways while the ends stay put.
+float levelAt(float4 a, float4 b, float u, float lean) {
+  float pos = clamp(u - lean * sin(3.14159265 * u), 0.0, 1.0) * 7.0;
+  float i = min(floor(pos), 6.0);
+  float t = pos - i;
+  float p0 = pointAt(a, b, max(i - 1.0, 0.0));
+  float p1 = pointAt(a, b, i);
+  float p2 = pointAt(a, b, i + 1.0);
+  float p3 = pointAt(a, b, min(i + 2.0, 7.0));
+  float v = 0.5 * (2.0 * p1 + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t
+    + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t * t * t);
+  return clamp(v, 0.0, 1.0);
+}
+
+// One wave's opacity at this pixel.
+float layer(float4 a, float4 b, float2 at, float lean, float body) {
+  float w = max(rect.z, 1.0);
+  float h = max(rect.w, 1.0);
+  float u = at.x / w;
+  float level = levelAt(a, b, u, lean);
+  float crestY = h - level * h;
+  float slope = (levelAt(a, b, min(1.0, u + 2.0 / w), lean) - level) * h / 2.0;
+  float d = (at.y - crestY) / sqrt(1.0 + slope * slope); // distance to the crest, positive below it
+  float raised = smoothstep(0.0, 0.12, level); // nothing glows where a wave lies flat
+  float depth = clamp((at.y - crestY) / max(h - crestY, 1.0), 0.0, 1.0);
+  float fill = clamp(d + 0.5, 0.0, 1.0) * body * mix(1.0, 0.6, depth) * smoothstep(0.0, 0.03, level);
+  float line = clamp(1.1 - abs(d), 0.0, 1.0) * 0.45 * raised;
+  float glow = exp(-max(-d, 0.0) / max(glowPx, 1.0)) * step(d, 0.0) * 0.14 * raised;
+  float alpha = fill + glow * (1.0 - fill);
+  return alpha + line * (1.0 - alpha);
+}
+
+half4 main(float2 p) {
+  float2 at = p - rect.xy;
+  if (at.x < 0.0 || at.x > rect.z || at.y < 0.0 || at.y > rect.w) return half4(0.0);
+  float a = layer(backA, backB, at, -0.043, 0.26);
+  float mid = layer(midA, midB, at, 0.0, 0.40);
+  a = mid + a * (1.0 - mid);
+  float front = layer(frontA, frontB, at, 0.043, 0.62);
+  a = front + a * (1.0 - front);
+  if (a <= 0.001) return half4(0.0);
+  half3 col = clamp(tint.rgb + (hash(p) - 0.5) / 255.0, 0.0, 1.0);
+  return half4(col * a, a);
+}

@@ -49,7 +49,7 @@ half4 main(float2 p) {
 
   float lineA = clamp(1.1 - abs(signedDist), 0.0, 1.0) * params.z;
   float glowR = max(params.w, 1.0);
-  float glowA = exp(-abs(signedDist) / glowR) * params.z * 0.28 * (lvl > 0.01 ? 1.0 : 0.0);
+  float glowA = exp(-abs(signedDist) / glowR) * params.z * 0.28 * smoothstep(0.01, 0.14, lvl); // fades out where the wave lies flat
 
   float a = clamp(fillA + glowA * (1.0 - fillA) + lineA * (1.0 - fillA), 0.0, 1.0);
   if (a <= 0.001) return half4(0.0);

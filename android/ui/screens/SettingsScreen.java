@@ -173,7 +173,8 @@ final class SettingsScreen {
 
             LinearLayout home = ui.controls.card(page, "Home");
             ui.controls.toggle(home, "Recently played", "Spotify’s own listening history", "home_recent", true, false);
-            ui.controls.toggle(home, "Hero visualizer", "A soft wave of the music along the foot of the big now-playing card; it flattens and stops when paused", "hero_wave", false, false);
+            ui.controls.toggle(home, "Hero visualizer", "Waves of the music along the foot of the big now-playing card; they flatten and stop when paused", "hero_wave", false, true);
+            if (ui.pref("hero_wave", false)) ui.controls.choice(home, "Hero style", new String[]{"Wave", "Tides"}, "hero_wave_style", 1, false);
             for (int i = 0; i < SpatchUi.SECTIONS.length; i++) ui.controls.toggle(home, SpatchUi.SECTIONS[i], "Show the " + SpatchUi.SECTIONS[i].toLowerCase(java.util.Locale.ROOT) + " shelf", "home_shelf_" + i, true, false);
 
             LinearLayout library = ui.controls.card(page, "Library");
