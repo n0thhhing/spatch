@@ -29,7 +29,7 @@ import java.util.concurrent.Executors;
 /**
  * Spatch's home-screen widgets (4x2 and 4x1), listed beside Spotify's own, which are left alone. They are the old
  * Spatch's widget design: a cover filling the whole widget (a blurred backdrop behind it on the 4x1), playing
- * bars that bounce, a heart, and the scallop play button that morphs between five and eight bumps and keeps
+ * bars that bounce, a heart, and the scallop play button that morphs between five and nine lobes and keeps
  * turning. The layouts, animations and drawables are added to the app by the patch (java/widget/res); the
  * launcher runs those animations itself, so they move while no Spatch code runs. What is drawn here: colours from
  * the wallpaper or the playing cover, the blurred backdrop, and the app's own icons. A song change writes the new song into the
@@ -514,8 +514,8 @@ public class SpatchWidget extends AppWidgetProvider {
         if (full) v.setImageViewBitmap(id(context, "frame", "id"), fade(background));
         else if (backdrop != null) { v.setViewVisibility(id(context, "frame", "id"), View.VISIBLE); v.setImageViewBitmap(id(context, "frame", "id"), backdrop); }
         else v.setViewVisibility(id(context, "frame", "id"), View.GONE);
-        // The launcher starts whichever animated scallop is shown: on play, five bumps morph to eight and keep turning;
-        // on pause, eight settle back to five. The equaliser bounces while playing.
+        // The launcher starts whichever animated scallop is shown: on play, five lobes morph to nine and keep turning;
+        // on pause, five spring out of a circle. The equaliser bounces while playing.
         v.setViewVisibility(id(context, "spinner", "id"), playing ? View.VISIBLE : View.GONE);
         v.setViewVisibility(id(context, "image", "id"), playing ? View.GONE : View.VISIBLE);
         v.setViewVisibility(id(context, "header", "id"), playing ? View.VISIBLE : View.GONE);
