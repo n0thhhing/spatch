@@ -84,7 +84,8 @@ final class SettingsScreen {
             ui.controls.toggle(visuals, "Artwork pulse", "Let the cover gently breathe with the bass", "cover_pulse", true, false);
             ui.controls.toggle(visuals, "Cover glow", "A soft pool of the palette's colours behind the cover", "cover_glow", true, false);
             ui.controls.toggle(visuals, "Blurred backdrop", "The cover, blurred and drifting, behind the player", "backdrop", true, false, () -> settingsChanged(false));
-            if (ui.pref("backdrop", true)) ui.controls.choice(visuals, "Backdrop blur", GpuFx.shaders(ui.prefs) ? new String[]{"Soft", "Deep", "Streaks", "Flowing"} : new String[]{"Soft", "Deep", "Streaks"}, "backdrop_blur", 0, false);
+            if (ui.pref("backdrop", true)) ui.controls.toggle(visuals, "Ambient colour flow", "The cover's colours swirling behind the player and lyrics, in place of the blurred cover", "ambient_flow", false, true);
+            if (ui.pref("backdrop", true) && !ui.pref("ambient_flow", false)) ui.controls.choice(visuals, "Backdrop blur", GpuFx.shaders(ui.prefs) ? new String[]{"Soft", "Deep", "Streaks", "Flowing"} : new String[]{"Soft", "Deep", "Streaks"}, "backdrop_blur", 0, false);
             if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(visuals, "GPU effects", "Drawn by the graphics chip: a smoother blurred backdrop, glowing visualizer bars, richer playlist colours and lyrics that focus on the sung line. Off uses the plain look", "gpu_fx", true, true);
             if (android.os.Build.VERSION.SDK_INT >= 31 && ui.pref("gpu_fx", true)) ui.controls.toggle(visuals, "Frosted bars", "The mini player and tabs as frosted glass over the page. Uses noticeably more battery while scrolling", "frost", false, true);
             ui.controls.toggle(visuals, "Floating motes", "Particles coast to a quiet stop on pause and drift again on play", "motes", true, false, () -> settingsChanged(false));

@@ -224,6 +224,10 @@ final class ArtworkViews {
          * drawn into the cached layer about 30 times a second; the frames between reuse the texture.
          */
         private final boolean flow;
+        /** "Ambient colour flow": takes over from the blur styles, as a shader or as drifting gradients without one. */
+        private final boolean ambient;
+        private RadialGradient[] pools, oldPools;
+        private final Matrix pool = new Matrix();
         private android.animation.ValueAnimator clock;
         private Shader field;
         private Bitmap colorsOf;
@@ -236,8 +240,9 @@ final class ArtworkViews {
             super(ui.activity);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             int style = ui.prefs.getInt("backdrop_blur", 0);
-            gpu = GpuFx.shaders(ui.prefs) && style != 2; // the streaks style is a sharp sliver, nothing to band
-            flow = GpuFx.shaders(ui.prefs) && style == 3;
+            ambient = ui.pref("ambient_flow", false);
+            gpu = GpuFx.shaders(ui.prefs) && (ambient || style != 2); // the streaks style is a sharp sliver, nothing to band
+            flow = ambient || GpuFx.shaders(ui.prefs) && style == 3;
             // GPU mode draws through a grain shader; a hardware layer keeps that result, so the drift only moves a texture.
             if (gpu) setLayerType(LAYER_TYPE_HARDWARE, null);
             if (flow) {
@@ -314,20 +319,21 @@ final class ArtworkViews {
 
         @Override protected void onDetachedFromWindow() { if (drift != null) drift.cancel(); if (clock != null) clock.cancel(); super.onDetachedFromWindow(); }
 
-        private boolean drawField(Canvas c, float w, float h) {
-            if (field == null) field = GpuFx.shader("field");
-            if (field == null) return false;
+        /** Follows the cover's colours and advances the flow; returns the cross-fade from the last cover's, or -1 before any. */
+        private float advance() {
             long now = SystemClock.uptimeMillis();
             drawnAt = now;
             Bitmap cover = ui.art(ui.image, 440);
             if (cover != null && cover != colorsOf) {
                 colorsOf = cover;
                 int[] next = GpuFx.quarters(cover);
+                if (ambient) for (int i = 0; i < next.length; i++) next[i] = vivid(next[i]);
                 colorsFrom = colorsTo == null ? next : colorsNow.clone(); // a new cover's colours fade in over the old
                 colorsTo = next;
                 colorAt = colorsFrom != next && ui.motion() ? now : 0;
+                if (ambient) { oldPools = colorsFrom != next ? pools : null; pools = pools(next); }
             }
-            if (colorsTo == null) { c.drawColor(ui.bg); return true; }
+            if (colorsTo == null) return -1f;
             float f = colorAt == 0 ? 1f : Math.min(1f, (now - colorAt) / 700f);
             for (int i = 0; i < 4; i++) colorsNow[i] = SpatchUi.blend(colorsFrom[i], colorsTo[i], f);
             if (f < 1f && isShown() && getWindowVisibility() == VISIBLE) postInvalidateOnAnimation();
@@ -335,6 +341,83 @@ final class ArtworkViews {
             boolean moving = clock != null && clock.isRunning();
             if (moving && phaseAt != 0) phase += Math.min(100, now - phaseAt) / 1000f;
             phaseAt = moving ? now : 0;
+            return f;
+        }
+
+        /** Quarter averages run muddy, so they are pushed to richer colours, neither near black nor glaring. */
+        private int vivid(int color) {
+            float[] hsv = new float[3];
+            android.graphics.Color.colorToHSV(color, hsv);
+            hsv[1] = Math.min(1f, hsv[1] * 1.5f);
+            hsv[2] = Math.max(.35f, Math.min(.85f, hsv[2] * 1.2f));
+            return android.graphics.Color.HSVToColor(hsv);
+        }
+
+        /** One soft disc of unit radius per colour, built once per cover so drawing allocates nothing. */
+        private RadialGradient[] pools(int[] colors) {
+            RadialGradient[] out = new RadialGradient[colors.length];
+            for (int i = 0; i < colors.length; i++)
+                out[i] = new RadialGradient(0, 0, 1, new int[]{colors[i], colors[i] & 0x00ffffff | 0xb0000000, colors[i] & 0x00ffffff},
+                    new float[]{0f, .45f, 1f}, Shader.TileMode.CLAMP);
+            return out;
+        }
+
+        private void discs(Canvas c, RadialGradient[] set, float w, float h, int alpha) {
+            paint.setAlpha(alpha);
+            for (int i = 0; i < set.length; i++) {
+                // Each circles its own quarter at its own pace, alternating direction.
+                double turn = phase * (.10f + .025f * i) * (i % 2 == 0 ? 1 : -1) + i * 1.7;
+                float x = w * (i % 2 == 0 ? .22f : .78f) + w * .30f * (float) Math.cos(turn);
+                float y = h * (i < 2 ? .24f : .66f) + h * .16f * (float) Math.sin(turn);
+                float r = Math.max(w, h) * (.44f + .06f * (float) Math.sin(turn * 1.3));
+                pool.setScale(r, r);
+                pool.postTranslate(x, y);
+                set[i].setLocalMatrix(pool);
+                paint.setShader(set[i]);
+                c.drawRect(0, 0, w, h, paint);
+            }
+            paint.setShader(null);
+            paint.setAlpha(255);
+        }
+
+        private void drawAmbient(Canvas c, float w, float h) {
+            float f = advance();
+            if (f < 0) { c.drawColor(ui.bg); return; }
+            if (gpu && c.isHardwareAccelerated()) { // a bitmap snapshot can't run shaders
+                if (field == null) field = GpuFx.shader("ambient");
+                if (field != null) {
+                    android.graphics.RuntimeShader rs = (android.graphics.RuntimeShader) field;
+                    rs.setFloatUniform("size", w, h);
+                    rs.setFloatUniform("time", phase);
+                    for (int i = 0; i < 4; i++) rs.setColorUniform("c" + i, colorsNow[i]);
+                    rs.setColorUniform("base", ui.bg);
+                    paint.setShader(rs);
+                    c.drawRect(0, 0, w, h, paint);
+                    paint.setShader(null);
+                    return;
+                }
+            }
+            c.drawColor(SpatchUi.blend(colorsNow[0], colorsNow[3], .5f));
+            if (f < 1f && oldPools != null) discs(c, oldPools, w, h, Math.round(255 * (1f - f)));
+            else oldPools = null;
+            discs(c, pools, w, h, Math.round(255 * f));
+            scrim(c, w, h);
+        }
+
+        private void scrim(Canvas c, float w, float h) {
+            if (scrim == null || scrimH != h || scrimBg != ui.bg) {
+                scrimH = h; scrimBg = ui.bg;
+                scrim = new LinearGradient(0, 0, 0, h, new int[]{(ui.bg & 0x00ffffff) | 0x66000000, (ui.bg & 0x00ffffff) | 0x99000000, ui.bg}, new float[]{0f, .45f, 1f}, Shader.TileMode.CLAMP);
+            }
+            paint.setShader(scrim);
+            c.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+        }
+
+        private boolean drawField(Canvas c, float w, float h) {
+            if (field == null) field = GpuFx.shader("field");
+            if (field == null) return false;
+            if (advance() < 0) { c.drawColor(ui.bg); return true; }
             android.graphics.RuntimeShader rs = (android.graphics.RuntimeShader) field;
             rs.setFloatUniform("size", w, h);
             rs.setFloatUniform("time", phase);
@@ -356,6 +439,7 @@ final class ArtworkViews {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight();
             if (!ui.pref("backdrop", true)) { c.drawColor(ui.bg); return; }
+            if (ambient) { drawAmbient(c, w, h); return; }
             if (flow && c.isHardwareAccelerated() && drawField(c, w, h)) return; // a bitmap snapshot can't run shaders
             ui.art(ui.image, 440);
             int chosen = ui.prefs.getInt("backdrop_blur", 0);
@@ -377,13 +461,7 @@ final class ArtworkViews {
             if (shown != null) wash(c, shown, w, h, Math.round(255 * f));
             paint.setColorFilter(null);
             if (f < 1f && isShown() && getWindowVisibility() == VISIBLE) postInvalidateOnAnimation();
-            if (scrim == null || scrimH != h || scrimBg != ui.bg) {
-                scrimH = h; scrimBg = ui.bg;
-                scrim = new LinearGradient(0, 0, 0, h, new int[]{(ui.bg & 0x00ffffff) | 0x66000000, (ui.bg & 0x00ffffff) | 0x99000000, ui.bg}, new float[]{0f, .45f, 1f}, Shader.TileMode.CLAMP);
-            }
-            paint.setShader(scrim);
-            c.drawRect(0, 0, w, h, paint);
-            paint.setShader(null);
+            scrim(c, w, h);
         }
     }
 

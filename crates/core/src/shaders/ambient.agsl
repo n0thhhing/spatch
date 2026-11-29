@@ -1,0 +1,30 @@
+// The player's "Ambient colour flow" backdrop: large pools of the cover's four colours, swirled about the middle of
+// the screen and folded into each other, dimmed toward the page colour so the text stays readable.
+uniform float2 size;
+uniform float time;
+layout(color) uniform half4 c0;
+layout(color) uniform half4 c1;
+layout(color) uniform half4 c2;
+layout(color) uniform half4 c3;
+layout(color) uniform half4 base;
+float hash(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+float pool(float2 q, float2 at) { float2 d = q - at; float w = exp(-4.0 * dot(d, d)); return w * w + 0.002 * w; }
+half4 main(float2 p) {
+  float2 q = (p - 0.5 * size) / size.y;
+  float t = time;
+  // Turns more near the middle than at the edges, which draws the pools out into streams.
+  float a = t * 0.06 + 1.8 * exp(-2.5 * dot(q, q)) * sin(t * 0.11);
+  q = float2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
+  q += 0.12 * float2(sin(q.y * 5.0 + t * 0.37), sin(q.x * 4.3 - t * 0.29));
+  q += 0.06 * float2(sin(q.y * 9.0 - t * 0.23), cos(q.x * 8.0 + t * 0.31));
+  float w0 = pool(q, float2(-0.22 + 0.10 * sin(t * 0.23), -0.30 + 0.08 * cos(t * 0.19)));
+  float w1 = pool(q, float2(0.24 + 0.09 * cos(t * 0.21), -0.14 + 0.12 * sin(t * 0.17)));
+  float w2 = pool(q, float2(-0.20 + 0.12 * cos(t * 0.16), 0.20 + 0.10 * sin(t * 0.25)));
+  float w3 = pool(q, float2(0.21 + 0.10 * sin(t * 0.18), 0.33 + 0.09 * cos(t * 0.22)));
+  half3 col = (c0.rgb * w0 + c1.rgb * w1 + c2.rgb * w2 + c3.rgb * w3) / (w0 + w1 + w2 + w3 + 0.000001);
+  float y = p.y / size.y;
+  float dim = y < 0.55 ? mix(0.25, 0.45, y / 0.55) : mix(0.45, 0.82, (y - 0.55) / 0.45);
+  col = mix(col, base.rgb, dim);
+  col += (hash(p) - 0.5) / 255.0;
+  return half4(col, 1.0);
+}

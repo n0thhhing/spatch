@@ -696,6 +696,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeSave(mut env: JNIEnv, _: JClas
 fn shader_source(name: &str) -> Option<&'static str> {
     match name {
         "field" => Some(include_str!("../shaders/field.agsl")),
+        "ambient" => Some(include_str!("../shaders/ambient.agsl")),
         "ring" => Some(include_str!("../shaders/ring.agsl")),
         "grain" => Some(include_str!("../shaders/grain.agsl")),
         "wavy_progress" => Some(include_str!("../shaders/wavy_progress.agsl")),
@@ -719,7 +720,7 @@ pub extern "system" fn Java_spatch_GpuFx_nativeShader(mut env: JNIEnv, _: JClass
 mod shader_tests {
     #[test]
     fn every_shader_has_an_entry_point() {
-        for name in ["field", "ring", "grain", "wavy_progress", "halo", "frost", "spectrum"] {
+        for name in ["field", "ambient", "ring", "grain", "wavy_progress", "halo", "frost", "spectrum"] {
             assert!(super::shader_source(name).unwrap().contains("half4 main(float2 p)"), "{name}");
         }
         assert!(super::shader_source("missing").is_none());
