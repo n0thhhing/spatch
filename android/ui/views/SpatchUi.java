@@ -2430,30 +2430,11 @@ public final class SpatchUi extends FrameLayout {
 
     /** Draws an icon (Material Symbols Rounded when enabled, else 24-unit grid from Rust) into a `size` square at the canvas origin. */
     static volatile boolean materialIcons;
-    private static final android.graphics.CornerPathEffect GLYPH_CORNER = new android.graphics.CornerPathEffect(1.4f);
 
     static void drawGlyph(Canvas canvas, Paint paint, Path path, String key, int color, float size) {
         if (materialIcons && MaterialIcons.draw(canvas, paint, key, color, size)) return;
         float[] points = GLYPHS.get(key);
-        if (points == null) return;
-        canvas.save();
-        canvas.scale(size / 24f, size / 24f);
-        paint.setColor(color);
-        paint.setStrokeWidth(2);
-        paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-        for (int i = 0; i < points.length;) {
-            int count = (int) points[i++];
-            path.rewind();
-            path.moveTo(points[i++], points[i++]);
-            for (int j = 1; j < Math.abs(count); j++) path.lineTo(points[i++], points[i++]);
-            if (count < 0) path.close();
-            paint.setStyle(count < 0 ? Paint.Style.FILL : Paint.Style.STROKE);
-            paint.setPathEffect(count < 0 ? GLYPH_CORNER : null);
-            canvas.drawPath(path, paint);
-        }
-        paint.setPathEffect(null);
-        canvas.restore();
+        if (points != null) Glyphs.draw(canvas, paint, path, points, color, size);
     }
 
     /** Places three curated low-contrast geometric shapes framing playlist/album header washes with gentle rotation. */

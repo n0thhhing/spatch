@@ -33,7 +33,7 @@ public final class PlaybackTile extends TileService {
             String title = SpatchWidget.title();
             tile.setSubtitle(title.isEmpty() ? "Nothing playing" : title);
         }
-        tile.setIcon(Icon.createWithBitmap(SpatchWidget.tileIcon(playing, 48)));
+        tile.setIcon(Icon.createWithBitmap(SpatchWidget.tileIcon(this, playing, 48)));
         tile.updateTile();
     }
 }

@@ -16,7 +16,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
-import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.Build;
 import android.os.SystemClock;
@@ -33,7 +32,7 @@ import java.util.concurrent.Executors;
  * bars that bounce, a heart, and the scallop play button that morphs between five and eight bumps and keeps
  * turning. The layouts, animations and drawables are added to the app by the patch (java/widget/res); the
  * launcher runs those animations itself, so they move while no Spatch code runs. What is drawn here: colours from
- * the playing cover, the blurred backdrop, and the player's own glyphs. A song change writes the new song into the
+ * the wallpaper or the playing cover, the blurred backdrop, and the app's own icons. A song change writes the new song into the
  * hidden one of two slots and flips to it (the ViewFlippers slide the old one out). State arrives from the Rust
  * player whenever it changes (SpatchUi.onNativeChange), even with the app in the background.
  */
@@ -55,13 +54,19 @@ public class SpatchWidget extends AppWidgetProvider {
     private static boolean playing, placed;
     private static String title = "", artist = "", coverUrl = "", uri = "", trackContext = "", lastPushedKey = "";
     private static Bitmap cover, squareCover, backdrop, cachedPlaceholder;
-    private static int placeholderAccent, placeholderAccent2;
     /** Two song slots for the flip: the shown one and the one that slid out. */
     private static int shown;
     private static final String[] slotKey = new String[2], slotTitle = new String[2], slotArtist = new String[2];
     private static final Bitmap[] slotArt = new Bitmap[2];
-    /** Colours for the current cover: background, accent, and what sits on the accent. */
-    private static int background = 0xFF1D1A2A, accent = 0xFFD0BCFF, accent2 = 0xFFE8DEFF, onAccent = 0xFF14121C;
+    /** Colours derived from the current cover: background, accent, second accent, and what sits on the accent. */
+    private static int coverBackground = 0xFF1D1A2A, coverAccent = 0xFFD0BCFF, coverAccent2 = 0xFFE8DEFF, coverOnAccent = 0xFF14121C;
+    /** The colours being drawn with: the cover's, or the system's (applyStyle). `ink` is for titles and glyphs. */
+    private static int background = 0xFF1D1A2A, accent = 0xFFD0BCFF, accent2 = 0xFFE8DEFF, onAccent = 0xFF14121C, ink = 0xFFF3EEFF;
+    private static boolean lightTheme, materialIcons;
+    /** What the cached bitmaps below were drawn for; they are redrawn when it changes. */
+    private static String styleKey = "";
+    private static Bitmap backdropArt;
+    private static Bitmap skipPrevious, skipNext, seatedPrevious, seatedNext, centerPlay, centerPause;
     /** Whether a skip is possible right now (from the player state); dims the button rather than disabling it. */
     private static boolean canNext = true, canPrevious = true;
 
@@ -114,10 +119,9 @@ public class SpatchWidget extends AppWidgetProvider {
                             cover = freshCover;
                             colors(cover);
                             squareCover = square(cover);
-                            backdrop = backdrop(squareCover);
                             cover = squareCover;
                         } else if (url.isEmpty()) {
-                            cover = null; squareCover = null; backdrop = null;
+                            cover = null; squareCover = null;
                             colors(null);
                         }
                     }
@@ -133,7 +137,8 @@ public class SpatchWidget extends AppWidgetProvider {
             } else if (!force && !redraw) {
                 return;
             }
-            String pushedKey = title + '\n' + artist + '\n' + coverUrl + '\n' + playing + '\n' + canNext + '\n' + canPrevious + '\n' + liked;
+            applyStyle(context);
+            String pushedKey = styleKey + '\n' + title + '\n' + artist + '\n' + coverUrl + '\n' + playing + '\n' + canNext + '\n' + canPrevious + '\n' + liked;
             redraw = false;
             if (!force && pushedKey.equals(lastPushedKey)) return;
             lastPushedKey = pushedKey;
@@ -198,7 +203,7 @@ public class SpatchWidget extends AppWidgetProvider {
 
     /** Deep background and vibrant primary + contrasting secondary accents derived from the cover. */
     private static void colors(Bitmap art) {
-        if (art == null) { background = 0xFF1D1A2A; accent = 0xFFD0BCFF; accent2 = 0xFFE8DEFF; onAccent = 0xFF14121C; recenter(); return; }
+        if (art == null) { coverBackground = 0xFF1D1A2A; coverAccent = 0xFFD0BCFF; coverAccent2 = 0xFFE8DEFF; coverOnAccent = 0xFF14121C; return; }
         Bitmap tiny = Bitmap.createScaledBitmap(art, 12, 12, true);
         int[] pixels = new int[144];
         tiny.getPixels(pixels, 0, 12, 0, 0, 12, 12);
@@ -225,20 +230,59 @@ public class SpatchWidget extends AppWidgetProvider {
                 if (sc > secScore) { secScore = sc; secHue = hsv[0]; secSat = hsv[1]; }
             }
         }
-        background = Color.HSVToColor(new float[] { hue, Math.min(sat, .6f), .2f });
-        accent = Color.HSVToColor(new float[] { hue, Math.max(.3f, Math.min(sat, .75f)), .96f });
-        accent2 = secScore > 0
+        coverBackground = Color.HSVToColor(new float[] { hue, Math.min(sat, .6f), .2f });
+        coverAccent = Color.HSVToColor(new float[] { hue, Math.max(.3f, Math.min(sat, .75f)), .96f });
+        coverAccent2 = secScore > 0
             ? Color.HSVToColor(new float[] { secHue, Math.max(.3f, Math.min(secSat, .7f)), 1f })
             : Color.HSVToColor(new float[] { (hue + 340) % 360, Math.max(.25f, Math.min(sat, .6f)), 1f });
-        onAccent = Color.HSVToColor(new float[] { hue, .5f, .12f });
-        recenter();
+        coverOnAccent = Color.HSVToColor(new float[] { hue, .5f, .12f });
     }
 
-    /** Redraws the play/pause glyph for the current onAccent; colors() calls this whenever the cover (and so the
-     * colour) changes, so views() can just reuse the cached pair instead of drawing it on every refresh. */
-    private static void recenter() {
-        centerPlay = center(false, 96);
-        centerPause = center(true, 96);
+    /**
+     * Picks the colours and icon set and redraws what depends on them. With Material You on (the default, Android 12+)
+     * the colours are the wallpaper's, light or dark with the system, like other widgets; otherwise the cover's.
+     */
+    private static void applyStyle(Context context) {
+        android.content.SharedPreferences settings = context.getSharedPreferences("spatch_ui", Context.MODE_PRIVATE);
+        boolean symbols = settings.getBoolean("material_icons", false);
+        boolean light = false;
+        if (Build.VERSION.SDK_INT >= 31 && settings.getBoolean("widget_material_you", true)) {
+            int night = android.content.res.Resources.getSystem().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+            light = night != android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            background = context.getColor(light ? android.R.color.system_accent2_50 : android.R.color.system_neutral2_800);
+            accent = context.getColor(light ? android.R.color.system_accent1_600 : android.R.color.system_accent1_200);
+            accent2 = context.getColor(light ? android.R.color.system_accent2_700 : android.R.color.system_accent2_200);
+            onAccent = context.getColor(light ? android.R.color.system_accent1_0 : android.R.color.system_accent1_800);
+            ink = context.getColor(light ? android.R.color.system_neutral1_900 : android.R.color.system_neutral1_50);
+        } else {
+            background = coverBackground; accent = coverAccent; accent2 = coverAccent2; onAccent = coverOnAccent;
+            ink = 0xFFF3EEFF;
+        }
+        String key = symbols + "/" + light + "/" + background + "/" + accent + "/" + accent2 + "/" + onAccent + "/" + ink;
+        if (!key.equals(styleKey)) {
+            styleKey = key;
+            lightTheme = light;
+            materialIcons = symbols;
+            skipPrevious = skip("previous", 108, false);
+            skipNext = skip("next", 108, false);
+            seatedPrevious = skip("previous", 120, true);
+            seatedNext = skip("next", 120, true);
+            centerPlay = center(false, 96);
+            centerPause = center(true, 96);
+            cachedPlaceholder = null;
+            backdropArt = null;
+            backdrop = null;
+        }
+        if (squareCover != backdropArt) {
+            backdropArt = squareCover;
+            backdrop = squareCover == null ? null : backdrop(squareCover);
+        }
+    }
+
+    /** A setting that changes the widget's look was switched in the app. */
+    static void styleChanged() {
+        Context context = app;
+        if (context != null) WORK.execute(() -> refresh(context, true));
     }
 
     /** getIdentifier walks the resource table by name; views() asks ~30 times per refresh, and ids never change at run time. */
@@ -260,114 +304,107 @@ public class SpatchWidget extends AppWidgetProvider {
         return Math.max(art.getWidth(), art.getHeight()) > COVER_PX ? Bitmap.createScaledBitmap(art, COVER_PX, COVER_PX, true) : art;
     }
 
-    /** Clear over the top of the cover, running into its deep colour under the title and controls. */
+    /** Clear over the top of the cover, running into the background colour under the title and controls. */
     private static Bitmap fade(int color) {
         int[] column = new int[100];
         for (int y = 0; y < column.length; y++) {
-            float k = Math.max(0f, Math.min(1f, (y / 99f - .25f) / .6f));
+            // Dark text needs the light background to arrive sooner than light text needs the dark one.
+            float k = Math.max(0f, Math.min(1f, lightTheme ? (y / 99f - .2f) / .45f : (y / 99f - .25f) / .6f));
             column[y] = (color & 0x00FFFFFF) | Math.round(247 * k) << 24;
         }
         return Bitmap.createBitmap(column, 1, column.length, Bitmap.Config.ARGB_8888);
     }
 
-    /** With no cover: a tinted tile with a music note, cached per accent pair. */
+    /** With no cover: a tinted tile with the app's music note, cached until the style changes. */
     private static Bitmap placeholder() {
-        if (cachedPlaceholder != null && placeholderAccent == accent && placeholderAccent2 == accent2) return cachedPlaceholder;
+        if (cachedPlaceholder != null) return cachedPlaceholder;
         int px = 160;
         Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setShader(new LinearGradient(0, 0, px, px, (accent2 & 0x00FFFFFF) | 0x66000000, (accent & 0x00FFFFFF) | 0x33000000, Shader.TileMode.CLAMP));
         canvas.drawRect(0, 0, px, px, paint);
-        paint.setShader(null);
-        paint.setColor(accent);
-        float u = px / 100f;
-        canvas.drawOval(new RectF(30 * u, 58 * u, 52 * u, 74 * u), paint);
-        canvas.drawRect(47 * u, 28 * u, 52 * u, 66 * u, paint);
-        Path flag = new Path();
-        flag.moveTo(47 * u, 28 * u); flag.lineTo(72 * u, 36 * u); flag.lineTo(72 * u, 46 * u); flag.lineTo(47 * u, 40 * u); flag.close();
-        canvas.drawPath(flag, paint);
-        placeholderAccent = accent;
-        placeholderAccent2 = accent2;
+        icon(canvas, "note", accent, px * .25f, px * .25f, px * .5f);
         return cachedPlaceholder = out;
     }
 
 
     /**
      * The player's backdrop idea at widget scale: the cover shrunk to a few pixels and smoothed back up (a cheap,
-     * strong blur), under a scrim in the cover's deep colour so the text stays readable.
+     * strong blur), under a scrim in the background colour so the text stays readable.
      */
     private static Bitmap backdrop(Bitmap art) {
         // A real blur on a small square (the view fills it without stretching), under a directional scrim so title and controls stay crisp.
         Bitmap out = Blur.soft(art, 96, 96, 7);
         Paint p = new Paint();
-        int left = (background & 0x00FFFFFF) | 0x80000000;
-        int right = (background & 0x00FFFFFF) | 0xCC000000;
+        int left = (background & 0x00FFFFFF) | (lightTheme ? 0xB0000000 : 0x80000000);
+        int right = (background & 0x00FFFFFF) | (lightTheme ? 0xE0000000 : 0xCC000000);
         p.setShader(new LinearGradient(0, 0, out.getWidth(), 0, left, right, Shader.TileMode.CLAMP));
         new Canvas(out).drawRect(0, 0, out.getWidth(), out.getHeight(), p);
         return out;
     }
 
-    // The player's own shapes (app/src/shapes.rs): glyphs on a 24-unit grid, filled polygons or round-capped strokes.
-    private static final float[][] G_PLAY = { { 7, 4, 20, 12, 7, 20 } };
-    private static final float[][] G_PAUSE = { { 6, 5, 10, 5, 10, 19, 6, 19 }, { 14, 5, 18, 5, 18, 19, 14, 19 } };
-    private static final float[][] G_PREVIOUS = { { 19, 4, 7, 12, 19, 20 } };
-    private static final float[][] G_NEXT = { { 5, 4, 17, 12, 5, 20 } };
+    // The geometric icons the widget uses, as crates/core/src/shapes.rs defines them (see Glyphs).
+    private static final float[] PLAY = { -3, 7, 4, 20, 12, 7, 20 };
+    private static final float[] PAUSE = { -4, 6, 5, 10, 5, 10, 19, 6, 19, -4, 14, 5, 18, 5, 18, 19, 14, 19 };
+    private static final float[] PREVIOUS_GLYPH = { -3, 18.5f, 5, 7.5f, 12, 18.5f, 19, 2, 5, 5.5f, 5, 18.5f };
+    private static final float[] NEXT_GLYPH = { -3, 5.5f, 5, 16.5f, 12, 5.5f, 19, 2, 19, 5.5f, 19, 18.5f };
 
-    /** The skip glyphs never change (fixed colour and size): built once. Declared after G_PREVIOUS/G_NEXT, which
-     * skip() needs; static fields initialise in textual order. */
-    private static final Bitmap SKIP_PREV = skip(0, 108, false), SKIP_NEXT = skip(1, 108, false);
-    /** The same on a faint round seat, for the layouts where they sit on the cover. */
-    private static final Bitmap SEATED_PREV = skip(0, 120, true), SEATED_NEXT = skip(1, 120, true);
-    /** The play/pause glyph for the current accent colour: rebuilt only when the colour changes, in colors(). Never
-     * null, so a views() call before the first cover arrives still has something to draw. Also declared here, after
-     * G_PLAY/G_PAUSE, for the same reason. */
-    private static Bitmap centerPlay = center(false, 96), centerPause = center(true, 96);
+    private static float[] shape(String key) {
+        switch (key) {
+            case "play": return PLAY;
+            case "pause": return PAUSE;
+            case "previous": return PREVIOUS_GLYPH;
+            case "next": return NEXT_GLYPH;
+            case "heart": return heartShape(true);
+            case "heart-outline": return heartShape(false);
+            default: return noteShape();
+        }
+    }
 
-    /** Draws a glyph from the 24-unit grid into the square of side `box` at (x, y). */
-    private static void glyph(Canvas canvas, float[][] fills, float[] line, int color, float x, float y, float box) {
+    private static float[] heartShape(boolean filled) {
+        // The outline repeats its first point to close the stroke.
+        int count = filled ? 48 : 49;
+        float[] points = new float[1 + count * 2];
+        points[0] = filled ? -count : count;
+        for (int i = 0; i < count; i++) {
+            double t = (i % 48) / 48.0 * Math.PI * 2;
+            points[1 + i * 2] = 12f + .56f * (float) (16 * Math.pow(Math.sin(t), 3));
+            points[2 + i * 2] = 11.2f - .56f * (float) (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        }
+        return points;
+    }
+
+    /** Two stems joined by a beam, with a ring for each note head. */
+    private static float[] noteShape() {
+        float[] points = new float[9 + 2 * 35];
+        float[] stems = { 4, 9, 17, 9, 5, 19, 3, 19, 15 };
+        System.arraycopy(stems, 0, points, 0, stems.length);
+        float[][] heads = { { 6, 18 }, { 16, 16 } };
+        int at = stems.length;
+        for (float[] head : heads) {
+            points[at++] = 17;
+            for (int i = 0; i <= 16; i++) {
+                double a = i / 16.0 * Math.PI * 2;
+                points[at++] = head[0] + 3 * (float) Math.cos(a);
+                points[at++] = head[1] + 3 * (float) Math.sin(a);
+            }
+        }
+        return points;
+    }
+
+    /** Draws the app's icon, in whichever icon set it is using, into the square of side `box` at (x, y). */
+    private static void icon(Canvas canvas, String key, int color, float x, float y, float box) {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(color);
         canvas.save();
         canvas.translate(x, y);
-        canvas.scale(box / 24f, box / 24f);
-        Path path = new Path();
-        for (float[] f : fills) {
-            path.rewind();
-            path.moveTo(f[0], f[1]);
-            for (int i = 2; i < f.length; i += 2) path.lineTo(f[i], f[i + 1]);
-            path.close();
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawPath(path, paint);
-        }
-        if (line != null) {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2);
-            paint.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawLine(line[0], line[1], line[2], line[3], paint);
-        }
+        if (!materialIcons || !MaterialIcons.draw(canvas, paint, key, color, box)) Glyphs.draw(canvas, paint, new Path(), shape(key), color, box);
         canvas.restore();
     }
 
-    /** The player's heart (shapes.rs), filled once liked and outlined until then. */
     private static Bitmap heart(boolean filled, int color, int px) {
         Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
-        Path path = new Path();
-        for (int i = 0; i < 48; i++) {
-            double t = i / 48.0 * Math.PI * 2;
-            float x = 12f + .56f * (float) (16 * Math.pow(Math.sin(t), 3));
-            float y = 11.2f - .56f * (float) (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
-            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
-        }
-        path.close();
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(color);
-        paint.setStyle(filled ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
-        paint.setStrokeWidth(2);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-        Canvas canvas = new Canvas(out);
-        canvas.scale(px / 24f, px / 24f);
-        canvas.drawPath(path, paint);
+        icon(new Canvas(out), filled ? "heart" : "heart-outline", color, 0, 0, px);
         return out;
     }
 
@@ -418,29 +455,31 @@ public class SpatchWidget extends AppWidgetProvider {
         });
     }
 
-    /** Previous (kind 0) or next (kind 1): the player's plain glyph. */
-    private static Bitmap skip(int kind, int px, boolean seated) {
+    /** Previous or next, on a faint round seat for the layouts where it sits on the cover. */
+    private static Bitmap skip(String key, int px, boolean seated) {
         Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         if (seated) {
             Paint seat = new Paint(Paint.ANTI_ALIAS_FLAG);
-            seat.setColor(0x2CFFFFFF);
+            seat.setColor((ink & 0x00FFFFFF) | 0x2C000000);
             new Canvas(out).drawCircle(px / 2f, px / 2f, px / 2f, seat);
         }
         float box = px * (seated ? .52f : .62f), at = (px - box) / 2;
-        if (kind == 0) glyph(new Canvas(out), G_PREVIOUS, new float[] { 4, 5, 4, 19 }, 0xFFF3EEFF, at, at, box);
-        else glyph(new Canvas(out), G_NEXT, new float[] { 20, 5, 20, 19 }, 0xFFF3EEFF, at, at, box);
+        icon(new Canvas(out), key, ink, at, at, box);
         return out;
     }
 
     /** The play or pause glyph that sits on the scallop. */
     private static Bitmap center(boolean pause, int px) {
         Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
-        glyph(new Canvas(out), pause ? G_PAUSE : G_PLAY, null, onAccent, 0, 0, px);
+        icon(new Canvas(out), pause ? "pause" : "play", onAccent, 0, 0, px);
         return out;
     }
 
     /** For the Quick Settings tile: the same play/pause glyph the widget draws. */
-    static Bitmap tileIcon(boolean pause, int px) { return center(pause, px); }
+    static Bitmap tileIcon(Context context, boolean pause, int px) {
+        materialIcons = context.getSharedPreferences("spatch_ui", Context.MODE_PRIVATE).getBoolean("material_icons", false);
+        return center(pause, px);
+    }
     static boolean playing() { return playing; }
     static String title() { return title; }
 
@@ -462,7 +501,7 @@ public class SpatchWidget extends AppWidgetProvider {
         for (int k = 0; k < 2; k++) {
             int i = flip ? k : shown;
             v.setTextViewText(id(context, slots[k][0], "id"), slotTitle[i] == null ? "" : slotTitle[i]);
-            v.setTextColor(id(context, slots[k][0], "id"), 0xFFF3EEFF);
+            v.setTextColor(id(context, slots[k][0], "id"), ink);
             v.setTextViewText(id(context, slots[k][1], "id"), slotArtist[i] == null ? "" : slotArtist[i]);
             v.setTextColor(id(context, slots[k][1], "id"), full ? accent : accent2);
             if (slotArt[i] != null) v.setImageViewBitmap(id(context, slots[k][2], "id"), slotArt[i]);
@@ -486,7 +525,7 @@ public class SpatchWidget extends AppWidgetProvider {
         }
         if (modern) v.setColorStateList(id(context, "header", "id"), "setBackgroundTintList", ColorStateList.valueOf(background & 0x00FFFFFF | 0xCC000000));
         if (modern && full) v.setColorStateList(android.R.id.button1, "setBackgroundTintList", ColorStateList.valueOf(background & 0x00FFFFFF | 0xCC000000));
-        v.setImageViewBitmap(android.R.id.button1, heart(liked == 1, liked == 1 ? accent : 0xFFF3EEFF, 72));
+        v.setImageViewBitmap(android.R.id.button1, heart(liked == 1, liked == 1 ? accent : ink, 72));
         v.setInt(android.R.id.button1, "setImageAlpha", liked < 0 ? 110 : 255);
         v.setContentDescription(android.R.id.button1, liked == 1 ? "Remove from Liked Songs" : "Add to Liked Songs");
         v.setOnClickPendingIntent(android.R.id.button1, broadcast(context, LIKE));
@@ -494,8 +533,8 @@ public class SpatchWidget extends AppWidgetProvider {
         v.setImageViewBitmap(icon, playing ? centerPause : centerPlay);
         v.setContentDescription(id(context, "play_button", "id"), playing ? "Pause" : "Play");
         int prevId = id(context, "previous_button", "id"), nextId = id(context, "next_button", "id");
-        v.setImageViewBitmap(prevId, full ? SEATED_PREV : SKIP_PREV);
-        v.setImageViewBitmap(nextId, full ? SEATED_NEXT : SKIP_NEXT);
+        v.setImageViewBitmap(prevId, full ? seatedPrevious : skipPrevious);
+        v.setImageViewBitmap(nextId, full ? seatedNext : skipNext);
         v.setInt(prevId, "setImageAlpha", canPrevious ? 255 : 110);
         v.setInt(nextId, "setImageAlpha", canNext ? 255 : 110);
         v.setBoolean(prevId, "setEnabled", canPrevious);
@@ -629,7 +668,6 @@ public class SpatchWidget extends AppWidgetProvider {
             if (disk != null) {
                 colors(disk);
                 squareCover = square(disk);
-                backdrop = backdrop(squareCover);
                 cover = squareCover;
             }
         }

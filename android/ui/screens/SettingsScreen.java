@@ -69,7 +69,8 @@ final class SettingsScreen {
                 accentRow(look);
             }
             ui.controls.toggle(look, "Expressive type", "Google Sans Flex on Pixel; off uses Roboto", "expressive_type", true, true);
-            ui.controls.toggle(look, "Material icons", "Use Material Symbols Rounded icons instead of Spatch’s geometric icons", "material_icons", false, true);
+            ui.controls.toggle(look, "Material icons", "Use Material Symbols Rounded icons instead of Spatch’s geometric icons", "material_icons", false, true, SpatchWidget::styleChanged);
+            if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(look, "Material You widget", "The home-screen widget takes your wallpaper’s colours, like other widgets. Off uses the cover’s colours", "widget_material_you", true, false, SpatchWidget::styleChanged);
 
             LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
             ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour"}, "viz", 0, false);
