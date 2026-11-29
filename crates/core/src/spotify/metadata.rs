@@ -2,7 +2,6 @@
 
 use super::playlist::Track;
 use crate::bridge;
-use super::wire;
 use crate::protos::com::spotify::metadata::cosmos::proto as cosmos;
 use crate::protos::com::spotify::metadata::proto as md;
 use cosmos::metadata_item::Item as Entity;
@@ -12,25 +11,13 @@ pub const SERVICE: &str = "spotify.metadata_esperanto.proto.ClassicMetadataServi
 
 const BASE62: &[u8; 62] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/// Spotify's id as its base62 text. Links carry 16-byte ids (22 characters) and audio files 20-byte ones (27),
-/// so this works on bignums rather than a fixed width.
+/// Spotify's 16-byte id as the 22-character base62 text used in links.
 pub fn base62(gid: &[u8]) -> String {
-    let mut value = gid.to_vec();
-    let mut text = Vec::new();
-    while value.iter().any(|&b| b != 0) {
-        // One pass divides the big-endian number by 62 and yields the remainder.
-        let mut remainder = 0u16;
-        for byte in value.iter_mut() {
-            let current = (remainder << 8) | u16::from(*byte);
-            *byte = (current / 62) as u8;
-            remainder = current % 62;
-        }
-        text.push(BASE62[remainder as usize]);
-    }
-    text.reverse();
-    // Zero ids (and short ones) keep the 22-character shape link ids are expected in.
-    while text.len() < 22 {
-        text.insert(0, b'0');
+    let mut value = gid.iter().fold(0u128, |acc, &b| (acc << 8) | b as u128);
+    let mut text = [b'0'; 22];
+    for slot in text.iter_mut().rev() {
+        *slot = BASE62[(value % 62) as usize];
+        value /= 62;
     }
     String::from_utf8_lossy(&text).into_owned()
 }
@@ -328,74 +315,8 @@ fn page_with(uri: &str, fetch_fn: impl Fn(&[String]) -> Result<Vec<Found>, Strin
     }
 }
 
-/// A track's audio files, taken from its own TRACK_V4 payload (field 12) rather than the gated AUDIO_FILES
-/// extension: the ids are the same and TRACK_V4 is what already answers for this account.
-pub fn audio_files(uri: &str, country: &str, catalogue: &str) -> Result<Vec<(u32, String, u64)>, String> {
-    let reply = bridge::extended_metadata_as_web(&super::extended::request(&[uri.to_string()], super::extended::TRACK_V4, Some((country, catalogue))))?;
-    let decoded = super::extended::decode(&reply);
-    log::info!("audio files via TRACK_V4: {} bytes, statuses {:?}", reply.len(), decoded.iter().map(|(_, s, p)| (*s, p.as_ref().map_or(0, Vec::len))).collect::<Vec<_>>());
-    for (_uri, status, payload) in decoded {
-        let Some(payload) = payload.filter(|_| (200..300).contains(&status)) else { continue };
-        let files = audio_files_of(&payload);
-        if !files.is_empty() {
-            return Ok(files);
-        }
-    }
-    Ok(Vec::new())
-}
-
-/// The preview id out of a TRACK_V4 payload (Track.preview = 15 {file_id = 1}), as text.
-pub fn preview_id(uri: &str, country: &str, catalogue: &str) -> Result<String, String> {
-    let reply = bridge::extended_metadata_as_web(&super::extended::request(&[uri.to_string()], super::extended::TRACK_V4, Some((country, catalogue))))?;
-    for (_uri, status, payload) in super::extended::decode(&reply) {
-        let Some(payload) = payload.filter(|_| (200..300).contains(&status)) else { continue };
-        for (n, v) in wire::fields(&payload) {
-            if n != 15 { continue; }
-            for (m, w) in wire::fields(v.bytes()) {
-                if m == 1 {
-                    // The preview URL takes the raw bytes as hex, not the base62 text links use.
-                    return Ok(w.bytes().iter().map(|b| format!("{b:02x}")).collect());
-                }
-            }
-        }
-    }
-    Err("no preview id".into())
-}
-
-/// spotify.metadata.Track.file (12) and .preview (15): each is {file_id = 1 (bytes), format = 2}.
-fn audio_files_of(track: &[u8]) -> Vec<(u32, String, u64)> {
-    let mut out = Vec::new();
-    for (n, v) in wire::fields(track) {
-        if n != 12 && n != 15 { continue; }
-        let (mut format, mut id) = (0u32, String::new());
-        for (m, w) in wire::fields(v.bytes()) {
-            match m {
-                // The raw bytes as hex: storage-resolve takes hex, not the base62 text used in links.
-                1 => id = w.bytes().iter().map(|b| format!("{b:02x}")).collect(),
-                2 => format = w.number() as u32,
-                _ => {}
-            }
-        }
-        if !id.is_empty() { out.push((format, id, 0)); }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use super::base62;
-
-    #[test]
-    fn base62_keeps_the_whole_id_at_any_length() {
-        // 16-byte link ids and 20-byte audio file ids both survive intact; a u128 path truncated the latter.
-        let gid: Vec<u8> = (0u8..20).collect();
-        let text = base62(&gid);
-        assert_eq!(text, "29Ss3YQSUdYr1VgfHtUUraQ1B");
-        assert_eq!(base62(&[0u8; 20]), "0".repeat(22));
-        assert_eq!(base62(&[0u8; 20]).len().max(27), 27);
-        assert_eq!(base62(b"\x00\x01"), format!("{}1", "0".repeat(21)));
-    }
-
     use super::*;
 
     fn item(e: Entity) -> cosmos::MetadataItem {

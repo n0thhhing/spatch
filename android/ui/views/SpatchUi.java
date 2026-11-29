@@ -61,108 +61,6 @@ public final class SpatchUi extends FrameLayout {
     static native String nativeLikedNote();
     static native byte[] nativePlaylist(String uri, int offset);
     static native byte[] nativePage(String uri);
-    static native byte[] nativeAudioTest(String uri);
-    static native byte[] nativeDecryptTest(String uri);
-    static native byte[] nativeStreamTest(String uri, String shareDir);
-    static native byte[] nativeRecordStart();
-    static native byte[] nativeRecordStop(String shareDir);
-    static native byte[] nativeRecordState();
-    static native byte[] nativePreview(String uri, String shareDir);
-    public static native void nativeSpoofPremium(boolean on);
-
-    /** Where finished recordings are copied, set when the screen is built. */
-    static volatile String shareDir = "";
-    static volatile android.content.Context appContext;
-
-    /** Copies a finished recording into Music/Spatch through MediaStore, so it is reachable everywhere. */
-    private static String publishToMusic(String path) {
-        try {
-            java.io.File source = new java.io.File(path);
-            if (!source.isFile()) return null;
-            String name = "spatch-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".wav";
-            android.content.ContentValues values = new android.content.ContentValues();
-            values.put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, name);
-            values.put(android.provider.MediaStore.Audio.Media.MIME_TYPE, "audio/wav");
-            values.put(android.provider.MediaStore.Audio.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_MUSIC + "/Spatch");
-            android.content.Context app = appContext;
-            if (app == null) return null;
-            android.net.Uri target = app.getContentResolver().insert(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
-            if (target == null) return null;
-            try (java.io.OutputStream out = app.getContentResolver().openOutputStream(target);
-                 java.io.InputStream in = new java.io.FileInputStream(source)) {
-                byte[] buffer = new byte[65536];
-                for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-            }
-            return name;
-        } catch (Exception failed) {
-            android.util.Log.i("Spatch", "RECORD publish failed: " + failed);
-            return null;
-        }
-    }
-
-    static void record(boolean start) {
-        new Thread(() -> {
-            try {
-                byte[] reply = start ? nativeRecordStart() : nativeRecordStop(shareDir);
-                android.util.Log.i("Spatch", "RECORD " + (start ? "start" : "stop"));
-                if (reply == null) return;
-                String text = String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-                android.util.Log.i("Spatch", "RECORD\n" + text);
-                // adb cannot read Android/data for this package, so on stop also publish it to Music.
-                if (!start && text.contains(".wav")) {
-                    String path = shareDir.isEmpty() ? "" : new java.io.File(shareDir, "spatch-recording.wav").getPath();
-                    if (!path.isEmpty()) {
-                        String saved = publishToMusic(path);
-                        if (saved != null) android.util.Log.i("Spatch", "RECORD saved to " + saved);
-                    }
-                }
-            } catch (Throwable failed) {
-                android.util.Log.i("Spatch", "RECORD failed: " + failed);
-            }
-        }, "record").start();
-    }
-
-    /** Fetches a preview, publishes it to Music and reports where it went. */
-    static void previewTest(String uri) {
-        new Thread(() -> {
-            try {
-                byte[] reply = nativePreview(uri, shareDir);
-                String text = reply == null ? "preview failed" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-                android.util.Log.i("Spatch", "PREVIEW\n" + text);
-                if (text.startsWith("saved ")) {
-                    String r = publishToMusic(text.substring(6).trim());
-                    if (r != null) android.util.Log.i("Spatch", "PREVIEW published " + r);
-                }
-            } catch (Throwable failed) {
-                android.util.Log.i("Spatch", "PREVIEW failed: " + failed);
-            }
-        }, "preview").start();
-    }
-
-    static void streamTest(String uri) {
-        new Thread(() -> {
-            byte[] reply = nativeStreamTest(uri, shareDir);
-            String text = reply == null ? "stream test returned nothing" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-            android.util.Log.i("Spatch", "STREAM TEST\n" + text);
-        }, "stream-test").start();
-    }
-
-    static void decryptTest(String uri) {
-        new Thread(() -> {
-            byte[] reply = nativeDecryptTest(uri);
-            String text = reply == null ? "decrypt test returned nothing" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-            android.util.Log.i("Spatch", "DECRYPT TEST\n" + text);
-        }, "decrypt-test").start();
-    }
-
-    /** Runs the audio-file resolve experiment off the main thread and reports it as a notification-ish sheet. */
-    static void audioTest(String uri) {
-        new Thread(() -> {
-            byte[] reply = nativeAudioTest(uri);
-            String text = reply == null ? "resolve returned nothing" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-            android.util.Log.i("Spatch", "AUDIO TEST\n" + text);
-        }, "audio-test").start();
-    }
     private static native byte[] nativePlaylistTargets();
     static native String[] nativeDevices();
     private static native void nativeCacheDir(String dir);
@@ -333,9 +231,6 @@ public final class SpatchUi extends FrameLayout {
 
     SpatchUi(Activity activity) {
         super(activity);
-        appContext = activity.getApplicationContext();
-        java.io.File external = activity.getExternalFilesDir(null);
-        shareDir = external == null ? "" : external.getPath();
         this.activity = activity;
         SpatchWidget.uiStarted(activity);
         post(playerScreen::applyRotation);

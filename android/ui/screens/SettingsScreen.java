@@ -289,23 +289,6 @@ final class SettingsScreen {
         }
         case 5: {
             LinearLayout developer = ui.controls.card(page, "Developer");
-            ui.controls.toggle(developer, "Pretend this account is premium", "Spatch only; Spotify still sees the real account", "spoof_premium", false, false, () -> SpatchUi.nativeSpoofPremium(ui.prefs.getBoolean("spoof_premium", false)));
-            ui.controls.toggle(developer, "Answer integrity locally", "Off sends the real verify, which fails on our signature", "integrity_skip", true, false);
-            ui.controls.choice(developer, "Integrity answer", new String[]{"Local reply", "Empty token", "Real token"}, "integrity_variant", 1, false);
-            ui.controls.settingsAction(developer, "Save the current track's preview", "Plain MP3 clip, no key needed", () -> {
-                String uri = ui.upcoming.isEmpty() ? "" : ui.upcoming.get(0).uri;
-                if (uri.isEmpty()) { ui.toast("Nothing queued"); return; }
-                SpatchUi.previewTest(uri);
-                ui.toast("Fetching the preview");
-            });
-            ui.controls.settingsAction(developer, "Record audio to WAV",
-                ui.prefs.getBoolean("recording", false) ? "Recording now, tap to stop (saves to Music/Spatch)" : "Save what is playing to Music/Spatch",
-                () -> {
-                    boolean on = !ui.prefs.getBoolean("recording", false);
-                    ui.prefs.edit().putBoolean("recording", on).apply();
-                    SpatchUi.record(on);
-                    ui.toast(on ? "Recording, saved to Music/Spatch" : "Stopped recording");
-                });
             ui.controls.settingsAction(developer, "Playback diagnostics", "Connection, playback and audio effects", () -> {
                 String report = "Build " + SpatchUi.nativeBuild() + "\nAndroid " + android.os.Build.VERSION.SDK_INT
                     + "\nPlaying " + ui.playing + " · buffering " + ui.buffering
@@ -313,23 +296,11 @@ final class SettingsScreen {
                     + "\nLibrary loaded " + ui.libraryReady + " · upcoming " + ui.upcoming.size()
                     + "\nEqualizer " + Audio.eqStatus + "\nEQ detail " + Audio.eqError + "\nVisualizer " + Audio.status
                     + "\nSearch " + (ui.searchScreen.catalogError.isEmpty() ? "No error" : ui.searchScreen.catalogError)
-                    + "\n" + CoreBridge.diagnostics() + "\n" + DevIntegrity.summary();
+                    + "\n" + CoreBridge.diagnostics();
                 ui.sheet("Diagnostics", report, new String[]{"Copy diagnostics", "Close"}, choice -> {
                     if (choice == 0) {
                         android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spatch diagnostics", report + DevIntegrity.report()));
-                    }
-                });
-            });
-            ui.controls.settingsAction(developer, "Audio file resolve test", "Ask Spotify for a song's audio file and its CDN URL", () -> {
-                // The first song of the first playlist that has one; the now-playing song is enough to see the shape.
-                String uri = ui.upcoming.isEmpty() ? "" : ui.upcoming.get(0).uri;
-                byte[] reply = uri.isEmpty() ? null : SpatchUi.nativeAudioTest(uri);
-                String text = reply == null ? "Nothing queued to resolve" : String.join("\n", spatch.PackedStrings.unpackStrings(reply));
-                ui.sheet("Audio file resolve", text, new String[]{"Copy", "Close"}, choice -> {
-                    if (choice == 0) {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Audio file resolve", text));
+                        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spatch diagnostics", report));
                     }
                 });
             });

@@ -12,18 +12,6 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize
 #[cfg(not(feature = "preview"))]
 use std::sync::Mutex;
 
-/// The rate and channel count of the newest tapped stream, for the recorder.
-#[cfg(all(target_os = "android", not(feature = "preview")))]
-pub fn recorder_format() -> (i32, u16) {
-    native_hook::newest_format()
-}
-
-/// Off the device there is no tapped stream; the recorder's own default.
-#[cfg(not(all(target_os = "android", not(feature = "preview"))))]
-pub fn recorder_format() -> (i32, u16) {
-    (44_100, 2)
-}
-
 pub const FFT_N: usize = 1024;
 pub const RING_N: usize = 4096;
 
@@ -251,7 +239,7 @@ pub extern "system" fn Java_spatch_Audio_nativeSampleDirect(
 
 #[cfg(all(target_os = "android", not(feature = "preview")))]
 mod native_hook {
-    use super::{DIRECT_ENABLED, RING, recorder};
+    use super::{DIRECT_ENABLED, RING};
     use std::ffi::{CStr, c_char, c_int, c_void};
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
 
@@ -369,23 +357,14 @@ mod native_hook {
     static SLOTS: [StreamSlot; 8] = [const { StreamSlot::new() }; 8];
     static NEXT_SLOT: AtomicUsize = AtomicUsize::new(0);
 
-    /// The newest stream's (rate, channels), for the recorder.
-    pub fn newest_format() -> (i32, u16) {
-        let n = NEXT_SLOT.load(Ordering::Acquire);
-        if n == 0 { return (44_100, 2); }
-        let slot = &SLOTS[(n - 1) % SLOTS.len()];
-        (slot.rate.load(Ordering::Acquire).max(8_000), slot.channels.load(Ordering::Acquire).max(1) as u16)
-    }
-
     pub fn install() {
         if HOOKED.swap(true, Ordering::AcqRel) {
-            log::info!("audio_tap: install skipped, already hooked (dlsym slot {})", REAL_DLSYM.load(Ordering::Acquire));
             return;
         }
-        let found = unsafe { dl_iterate_phdr(patch_phdr, std::ptr::null_mut()) };
-        log::info!("audio_tap: install ran, phdr returned {found}, slot {}", REAL_DLSYM.load(Ordering::Acquire));
+        unsafe {
+            dl_iterate_phdr(patch_phdr, std::ptr::null_mut());
+        }
         if REAL_DLSYM.load(Ordering::Acquire) == 0 {
-            log::info!("audio_tap: install found no dlsym slot (phdr returned {found})");
             HOOKED.store(false, Ordering::Release);
         }
     }
@@ -501,8 +480,6 @@ mod native_hook {
             return res;
         }
         let name = unsafe { CStr::from_ptr(symbol) }.to_bytes();
-        // Every undefined symbol the core resolves by name is visible here.
-        log::info!("audio_tap: dlsym {}", String::from_utf8_lossy(name));
         match name {
             b"AAudioStreamBuilder_setDataCallback" => {
                 REAL_SET_DATA_CB.store(res as usize, Ordering::Release);
@@ -594,9 +571,7 @@ mod native_hook {
     fn feed_from_slot(slot: &StreamSlot, audio_data: *const c_void, num_frames: i32) {
         let direct = DIRECT_ENABLED.load(Ordering::Relaxed);
         let capture = crate::lyric_gen::CAPTURE_ON.load(Ordering::Relaxed);
-        // A recording is a consumer in its own right, so it must not depend on the visualizer.
-        let recording = recorder::ON.load(Ordering::Acquire);
-        if !(direct || capture || recording) || audio_data.is_null() || num_frames <= 0 {
+        if !(direct || capture) || audio_data.is_null() || num_frames <= 0 {
             return;
         }
         let frames = num_frames as usize;
@@ -617,13 +592,8 @@ mod native_hook {
             };
             crate::lyric_gen::push(frames, rate, mono);
         }
-        // The recorder gets the raw interleaved buffer, before any downmix.
-        if recording {
-            match fmt {
-                2 => recorder::write_f32(unsafe { std::slice::from_raw_parts(audio_data as *const f32, total) }),
-                4 => recorder::write_i32(unsafe { std::slice::from_raw_parts(audio_data as *const i32, total) }),
-                _ => recorder::write_i16(unsafe { std::slice::from_raw_parts(audio_data as *const i16, total) }),
-            }
+        if !direct {
+            return;
         }
         match fmt {
             2 => RING.push_f32(unsafe { std::slice::from_raw_parts(audio_data as *const f32, total) }, ch, rate),
@@ -754,280 +724,5 @@ mod tests {
         let peak_bin = (1..FFT_N / 2).max_by_key(|&b| mag(b)).unwrap();
         assert!((peak_bin as isize - target_bin as isize).abs() <= 1, "peak {peak_bin} vs {target_bin}");
         assert!(mag(peak_bin) > 10_000);
-    }
-}
-
-/// Records the tapped stream to a WAV file, for getting audio out of the app independent of any key:
-/// the core has already decrypted what reaches here. Stereo, the source rate and format as-is.
-pub mod recorder {
-    use std::io::{Seek, SeekFrom, Write};
-    use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    pub static ON: AtomicBool = AtomicBool::new(false);
-    static SINK: Mutex<Option<Sink>> = Mutex::new(None);
-    static LAST_PATH: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
-
-    /// About 30 minutes at 44.1 kHz stereo: a forgotten recording cannot fill the phone.
-    const CAP_BYTES: u32 = 300 * 1024 * 1024;
-
-    struct Sink {
-        file: std::fs::File,
-        rate: i32,
-        channels: u16,
-        samples: u32,
-        bytes: u32,
-        cap: u32,
-        closed: bool,
-        // Reused across callbacks so the audio thread stops allocating per buffer.
-        buf: Vec<u8>,
-    }
-
-    /// What a UI row shows: whether a recording is live and how many seconds it has run.
-    pub struct RecorderState {
-        pub recording: bool,
-        pub seconds: f64,
-    }
-
-    pub fn state() -> RecorderState {
-        let guard = SINK.lock().unwrap();
-        match guard.as_ref() {
-            Some(sink) if !sink.closed => RecorderState {
-                recording: true,
-                seconds: sink.samples as f64 / f64::from(sink.rate.max(1)),
-            },
-            _ => RecorderState { recording: false, seconds: 0.0 },
-        }
-    }
-
-    pub fn start(path: &str, rate: i32, channels: u16) -> Result<(), String> {
-        // The tap is only installed when the visualizer is on, so a recording must ask for it itself.
-        super::install();
-        // Stop the previous recording first, so its handle cannot leak or be half-finalised.
-        let _ = stop();
-        let mut file = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        // A 44-byte header with zero sizes; every write rewrites the real ones.
-        file.write_all(&wav_header(rate as u32, channels.max(1), 0)).map_err(|e| e.to_string())?;
-        let sink = Sink {
-            file, rate, channels: channels.max(1), samples: 0, bytes: 0, cap: CAP_BYTES, closed: false, buf: Vec::new(),
-        };
-        *SINK.lock().unwrap() = Some(sink);
-        if let Ok(mut last) = LAST_PATH.lock() { *last = Some(std::path::PathBuf::from(path)); }
-        ON.store(true, Ordering::Release);
-        Ok(())
-    }
-
-    /// The file just recorded, available until the next start, so the caller can find it.
-    pub fn last_path() -> Option<std::path::PathBuf> {
-        LAST_PATH.lock().ok()?.clone()
-    }
-
-    pub fn stop() -> Option<(String, u32, i32)> {
-        ON.store(false, Ordering::Release);
-        let sink = SINK.lock().unwrap().take()?;
-        let data_bytes = sink.samples * u32::from(sink.channels) * 2;
-        let mut file = &sink.file;
-        let _ = file.seek(SeekFrom::Start(0));
-        let _ = file.write_all(&wav_header(sink.rate as u32, sink.channels, data_bytes));
-        Some((format!("{} samples at {} Hz, {}ch", sink.samples, sink.rate, sink.channels), sink.samples, sink.rate))
-    }
-
-    impl Sink {
-        fn push(&mut self) {
-            if self.closed { return; }
-            // Whole frames only, so the header's byte count always matches the sample count.
-            let frame = usize::from(self.channels) * 2;
-            let room = self.cap.saturating_sub(self.bytes) as usize;
-            let n = (room / frame * frame).min(self.buf.len());
-            if n > 0 && self.file.write_all(&self.buf[..n]).is_err() {
-                self.close();
-                return;
-            }
-            self.bytes += n as u32;
-            self.samples += (n / frame) as u32;
-            // Rewrite the header each time, so the file stays valid even if `stop` never runs.
-            let _ = self.file.seek(SeekFrom::Start(0));
-            let _ = self.file.write_all(&wav_header(self.rate as u32, self.channels, self.bytes));
-            let _ = self.file.seek(SeekFrom::Start(44 + u64::from(self.bytes)));
-            // Stop less than a full frame short of the cap, so a ragged cap still closes.
-            if self.cap.saturating_sub(self.bytes) < frame as u32 { self.close(); }
-        }
-
-        fn close(&mut self) {
-            // Stay closed, so later callbacks cannot scribble over the header or data.
-            let _ = self.file.seek(SeekFrom::Start(0));
-            let _ = self.file.write_all(&wav_header(self.rate as u32, self.channels, self.bytes));
-            self.closed = true;
-            ON.store(false, Ordering::Release);
-        }
-    }
-
-    fn encode(sink: &mut Sink, len: usize, mut put: impl FnMut(&mut Vec<u8>)) {
-        sink.buf.clear();
-        sink.buf.reserve(len * 2);
-        put(&mut sink.buf);
-        sink.push();
-    }
-
-    /// i16 conversion of any pcm16/32/float buffer, interleaved as it arrives.
-    pub fn write_i16(pcm: &[i16]) {
-        if !ON.load(Ordering::Acquire) { return; }
-        let mut guard = SINK.lock().unwrap();
-        let Some(sink) = guard.as_mut() else { return };
-        encode(sink, pcm.len(), |bytes| {
-            for &s in pcm { bytes.extend_from_slice(&s.to_le_bytes()); }
-        });
-    }
-
-    pub fn write_f32(pcm: &[f32]) {
-        if !ON.load(Ordering::Acquire) { return; }
-        let mut guard = SINK.lock().unwrap();
-        let Some(sink) = guard.as_mut() else { return };
-        encode(sink, pcm.len(), |bytes| {
-            for &s in pcm { bytes.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32_767.0) as i16).to_le_bytes()); }
-        });
-    }
-
-    pub fn write_i32(pcm: &[i32]) {
-        if !ON.load(Ordering::Acquire) { return; }
-        let mut guard = SINK.lock().unwrap();
-        let Some(sink) = guard.as_mut() else { return };
-        encode(sink, pcm.len(), |bytes| {
-            for &s in pcm { bytes.extend_from_slice(&((s >> 16) as i16).to_le_bytes()); }
-        });
-    }
-
-    /// Lowers the cap so a test need not write 300 MB.
-    #[cfg(test)]
-    pub(super) fn set_cap_for_test(cap: u32) {
-        if let Some(sink) = SINK.lock().unwrap().as_mut() { sink.cap = cap; }
-    }
-
-    /// The header for outside checks.
-    pub fn header_for_check(rate: u32, channels: u16, data: u32) -> [u8; 44] {
-        wav_header(rate, channels, data)
-    }
-
-    /// The header for tests, to pin the layout.
-    pub fn wav_header_for_test(rate: u32, channels: u16, data_bytes: u32) -> [u8; 44] {
-        wav_header(rate, channels, data_bytes)
-    }
-
-    fn wav_header(rate: u32, channels: u16, data_bytes: u32) -> [u8; 44] {
-        let byte_rate = rate * u32::from(channels) * 2;
-        let mut h = [0u8; 44];
-        h[0..4].copy_from_slice(b"RIFF");
-        h[4..8].copy_from_slice(&(36u32 + data_bytes).to_le_bytes());
-        h[8..12].copy_from_slice(b"WAVE");
-        h[12..16].copy_from_slice(b"fmt ");
-        h[16..20].copy_from_slice(&16u32.to_le_bytes());
-        h[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM
-        h[22..24].copy_from_slice(&channels.to_le_bytes());
-        h[24..28].copy_from_slice(&rate.to_le_bytes());
-        h[28..32].copy_from_slice(&byte_rate.to_le_bytes());
-        h[32..34].copy_from_slice(&(channels * 2).to_le_bytes());
-        h[34..36].copy_from_slice(&16u16.to_le_bytes());
-        h[36..40].copy_from_slice(b"data");
-        h[40..44].copy_from_slice(&data_bytes.to_le_bytes());
-        h
-    }
-}
-
-#[cfg(test)]
-mod recorder_tests {
-    use super::recorder::{self, wav_header_for_test as header};
-
-    // All these touch the shared SINK, so they take turns.
-    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-    fn lock() -> std::sync::MutexGuard<'static, ()> {
-        TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    fn temp(name: &str) -> String {
-        format!("{}/spatch-rec-test-{name}-{}.wav", std::env::temp_dir().display(), std::process::id())
-    }
-
-    fn head(path: &str) -> [u8; 44] {
-        let bytes = std::fs::read(path).unwrap();
-        bytes[..44].try_into().unwrap()
-    }
-
-    #[test]
-    fn header_layout_matches_a_playable_wav() {
-        let h = header(44_100, 2, 1_000);
-        assert_eq!(&h[0..4], b"RIFF");
-        assert_eq!(&h[8..12], b"WAVE");
-        // The fmt chunk id and its size are separate fields; shifting them breaks every decoder.
-        assert_eq!(&h[12..16], b"fmt ");
-        assert_eq!(u32::from_le_bytes(h[16..20].try_into().unwrap()), 16);
-        assert_eq!(u16::from_le_bytes(h[20..22].try_into().unwrap()), 1);
-        assert_eq!(u16::from_le_bytes(h[22..24].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(h[24..28].try_into().unwrap()), 44_100);
-        assert_eq!(u32::from_le_bytes(h[28..32].try_into().unwrap()), 176_400);
-        assert_eq!(&h[36..40], b"data");
-        assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 1_000);
-        assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 1_036);
-    }
-
-    #[test]
-    fn header_stays_valid_mid_recording() {
-        let _lock = lock();
-        let path = temp("header");
-        recorder::start(&path, 44_100, 2).unwrap();
-        recorder::write_i16(&[7; 200]);
-        let h = head(&path);
-        // The file is already playable mid-recording, so a lost `stop` cannot leave a zero-length WAV.
-        assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 400);
-        recorder::stop();
-        assert_eq!(u32::from_le_bytes(head(&path)[40..44].try_into().unwrap()), 400);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn start_stops_the_previous_recording() {
-        let _lock = lock();
-        let first = temp("first");
-        let second = temp("second");
-        recorder::start(&first, 44_100, 2).unwrap();
-        recorder::write_i16(&[1; 40]);
-        recorder::start(&second, 44_100, 2).unwrap();
-        assert_eq!(u32::from_le_bytes(head(&first)[40..44].try_into().unwrap()), 80);
-        assert_eq!(u32::from_le_bytes(head(&second)[40..44].try_into().unwrap()), 0);
-        assert!(recorder::stop().is_some());
-        let _ = std::fs::remove_file(first);
-        let _ = std::fs::remove_file(second);
-    }
-
-    #[test]
-    fn stop_reports_samples_and_state_tracks_progress() {
-        let _lock = lock();
-        let path = temp("state");
-        assert!(!recorder::state().recording);
-        recorder::start(&path, 44_100, 2).unwrap();
-        assert!(recorder::state().recording);
-        recorder::write_i16(&[1; 88_200]);
-        assert!((recorder::state().seconds - 1.0).abs() < 0.001);
-        let (_, samples, rate) = recorder::stop().unwrap();
-        assert_eq!((samples, rate), (44_100, 44_100));
-        assert!(!recorder::state().recording);
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn writes_stop_at_the_cap_with_a_valid_header() {
-        let _lock = lock();
-        let path = temp("cap");
-        recorder::start(&path, 44_100, 2).unwrap();
-        recorder::set_cap_for_test(8);
-        // Whole frames only: two stereo frames fit, the rest of the buffer is dropped.
-        recorder::write_i16(&[1; 8]);
-        assert!(!recorder::state().recording);
-        assert!(!recorder::ON.load(std::sync::atomic::Ordering::Acquire));
-        assert_eq!(u32::from_le_bytes(head(&path)[40..44].try_into().unwrap()), 8);
-        // Further callbacks are dropped and the header is left alone.
-        recorder::write_i16(&[1; 8]);
-        assert_eq!(std::fs::metadata(&path).unwrap().len(), 52);
-        let _ = std::fs::remove_file(path);
     }
 }
