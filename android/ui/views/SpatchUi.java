@@ -225,7 +225,7 @@ public final class SpatchUi extends FrameLayout {
     /** Whether the playing playlist is in Smart Shuffle, as Spotify keeps it (read when the context changes). */
     boolean smartShuffle;
     Art mArt, heroArt;
-    View heroProgress;
+    View heroProgress, heroWave;
     Runnable sheetClose;
     private View activeMoreIcon;
 
@@ -1533,7 +1533,7 @@ public final class SpatchUi extends FrameLayout {
         pageScroll = null;
         pageList = null;
         libraryList = null;
-        heroArt = null; heroProgress = null; heroTitle = heroArtist = null;
+        heroArt = null; heroProgress = heroWave = null; heroTitle = heroArtist = null;
         if (topScrim != null) topScrim.setVisibility(playlist == null ? VISIBLE : GONE);
         View page = playlist != null ? playlistScreen.playlistPage() : tab == HOME ? homeScreen.homePage() : tab == SEARCH ? searchScreen.searchPage() : tab == LIBRARY ? libraryScreen.libraryPage() : tab == CREATE ? createPage() : tab == PROFILE ? profileScreen.profilePage() : tab == STATS ? profileScreen.statsPage() : settingsScreen.settingsPage();
         pageHost.addView(page, new LayoutParams(-1, -1));

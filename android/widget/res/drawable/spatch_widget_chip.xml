@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The chip the playing bars sit in, on the cover's corner, as on the app's shelves (tinted at runtime). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#ff1d1a2a" />
+    <corners android:radius="12dp" />
+</shape>

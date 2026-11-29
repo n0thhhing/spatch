@@ -164,6 +164,7 @@ final class PlayerScreen {
         ui.nextKey = "";
         for (PlayButton b : ui.playButtons) b.invalidate();
         for (Bars b : ui.controls.attachedBars) b.invalidate();
+        if (ui.heroWave != null) ui.heroWave.invalidate(); // it stops asking for frames while covered
         if (ui.mArt != null) ui.mArt.invalidate();
     }
 
@@ -1269,6 +1270,7 @@ final class PlayerScreen {
         }
         ui.submit(SpatchUi.COMMANDS, () -> {
             boolean ok = SpatchUi.nativeSave(track, want);
+            if (ok) SpatchWidget.likedChanged(track, want);
             ui.post(() -> {
                 if (ui.closed) return;
                 if (!ok) {

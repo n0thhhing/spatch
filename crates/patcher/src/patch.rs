@@ -224,6 +224,8 @@ const WIDGET_RES: &[(&str, &str, &str)] = &[
     res!("drawable", "spatch_widget_art"),
     res!("drawable", "spatch_widget_bar"),
     res!("drawable", "spatch_widget_bg"),
+    res!("drawable", "spatch_widget_chip"),
+    res!("drawable", "spatch_widget_dot"),
     res!("drawable", "spatch_widget_eq"),
     res!("drawable", "spatch_widget_scallop"),
     res!("drawable", "spatch_widget_scallop8"),

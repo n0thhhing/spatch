@@ -29,8 +29,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Spatch's home-screen widgets (4x2 and 4x1), listed beside Spotify's own, which are left alone. They are the old
- * Spatch's widget design: a blurred-cover backdrop, the cover filling the height, the title with an equaliser
- * that bounces while playing, and the scallop play button that morphs between five and eight bumps and keeps
+ * Spatch's widget design: a cover filling the whole widget (a blurred backdrop behind it on the 4x1), playing
+ * bars that bounce, a heart, and the scallop play button that morphs between five and eight bumps and keeps
  * turning. The layouts, animations and drawables are added to the app by the patch (java/widget/res); the
  * launcher runs those animations itself, so they move while no Spatch code runs. What is drawn here: colours from
  * the playing cover, the blurred backdrop, and the player's own glyphs. A song change writes the new song into the
@@ -38,7 +38,7 @@ import java.util.concurrent.Executors;
  * player whenever it changes (SpatchUi.onNativeChange), even with the app in the background.
  */
 public class SpatchWidget extends AppWidgetProvider {
-    private static final String PREVIOUS = "spatch.widget.PREVIOUS", TOGGLE = "spatch.widget.TOGGLE", NEXT = "spatch.widget.NEXT";
+    private static final String PREVIOUS = "spatch.widget.PREVIOUS", TOGGLE = "spatch.widget.TOGGLE", NEXT = "spatch.widget.NEXT", LIKE = "spatch.widget.LIKE";
     private static final String ACT_PLAY = "spatch.action.PLAY", ACT_PAUSE = "spatch.action.PAUSE", ACT_TOGGLE = "spatch.action.TOGGLE";
     private static final String ACT_NEXT = "spatch.action.NEXT", ACT_PREVIOUS = "spatch.action.PREVIOUS", ACT_SEEK = "spatch.action.SEEK";
     private static final String ACT_PLAY_URI = "spatch.action.PLAY_URI", ACT_SHUFFLE = "spatch.action.SHUFFLE", ACT_REPEAT = "spatch.action.REPEAT", ACT_QUEUE = "spatch.action.QUEUE";
@@ -64,6 +64,11 @@ public class SpatchWidget extends AppWidgetProvider {
     private static int background = 0xFF1D1A2A, accent = 0xFFD0BCFF, accent2 = 0xFFE8DEFF, onAccent = 0xFF14121C;
     /** Whether a skip is possible right now (from the player state); dims the button rather than disabling it. */
     private static boolean canNext = true, canPrevious = true;
+
+    /** Whether the song is in Liked Songs: 1 yes, 0 no, -1 not known. */
+    private static volatile int liked = -1;
+    /** Set when something only the widget knows about changed, so the next refresh pushes without a new player state. */
+    private static boolean redraw;
 
     /** Remembers a context to draw with; the receiver calls this. */
     static void attach(Context context) {
@@ -120,14 +125,16 @@ public class SpatchWidget extends AppWidgetProvider {
                     positionMs = parsePos(s[9]);
                     playing = Boolean.parseBoolean(s[6]);
                     canNext = Boolean.parseBoolean(s[16]); canPrevious = Boolean.parseBoolean(s[17]);
+                    liked = ready && uri.startsWith("spotify:") ? SpatchUi.nativeSaved(uri) : -1;
                     savePersisted(context, freshCover);
                 } else {
                     playing = false;
                 }
-            } else if (!force) {
+            } else if (!force && !redraw) {
                 return;
             }
-            String pushedKey = title + '\n' + artist + '\n' + coverUrl + '\n' + playing + '\n' + canNext + '\n' + canPrevious;
+            String pushedKey = title + '\n' + artist + '\n' + coverUrl + '\n' + playing + '\n' + canNext + '\n' + canPrevious + '\n' + liked;
+            redraw = false;
             if (!force && pushedKey.equals(lastPushedKey)) return;
             lastPushedKey = pushedKey;
             // A flip's slide-out must not be overwritten mid-animation: let it finish first.
@@ -143,7 +150,7 @@ public class SpatchWidget extends AppWidgetProvider {
             slotArtist[shown] = title.isEmpty() ? "Nothing playing" : artist;
             slotArt[shown] = squareCover != null ? squareCover : placeholder();
             // One RemoteViews per layout, pushed to every instance of it at once instead of redrawn per widget id.
-            push(context, manager, big, "spatch_widget", flip, 14, 16, 152);
+            push(context, manager, big, "spatch_widget", flip, 14, 16, 160);
             push(context, manager, small, "spatch_widget_small", flip, 8, 12, 128);
         } catch (RuntimeException e) {
             android.util.Log.e("SpatchWidget", "refresh failed", e);
@@ -174,7 +181,7 @@ public class SpatchWidget extends AppWidgetProvider {
         int h = o.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0);
         int w = o.getInt(landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
         if (h <= 0) return 0;
-        if (mayBeTall && w > 0 && h >= w * .8f) { // tall: the cover on top, room kept for the title and controls below
+        if (mayBeTall && w > 0 && (h >= w * .8f || w < 320)) { // tall or narrow: the title goes above the controls
             return -Math.max(56, Math.min(Math.min(w - 32, h - 32 - 14 - 56 - 60 - 12), 220));
         }
         int side = h - 2 * pad - 8; // the reported height includes the launcher's own inset
@@ -182,8 +189,11 @@ public class SpatchWidget extends AppWidgetProvider {
         return Math.max(48, Math.min(side, 160));
     }
 
+    /** The cover fills the 4x2 widget, so it is kept large enough not to smear. */
+    private static final int COVER_PX = 512;
+
     private static Bitmap fetch(String url) {
-        return CoreBridge.artwork(url, 256);
+        return CoreBridge.artwork(url, COVER_PX);
     }
 
     /** Deep background and vibrant primary + contrasting secondary accents derived from the cover. */
@@ -245,9 +255,19 @@ public class SpatchWidget extends AppWidgetProvider {
 
     // ---- drawing ----
 
-    /** The cover at the size the widget needs (two covers travel per update, so they stay small). */
+    /** The cover at the size the widget needs (two covers travel per update, so it is capped). */
     private static Bitmap square(Bitmap art) {
-        return Math.max(art.getWidth(), art.getHeight()) > 256 ? Bitmap.createScaledBitmap(art, 256, 256, true) : art;
+        return Math.max(art.getWidth(), art.getHeight()) > COVER_PX ? Bitmap.createScaledBitmap(art, COVER_PX, COVER_PX, true) : art;
+    }
+
+    /** Clear over the top of the cover, running into its deep colour under the title and controls. */
+    private static Bitmap fade(int color) {
+        int[] column = new int[100];
+        for (int y = 0; y < column.length; y++) {
+            float k = Math.max(0f, Math.min(1f, (y / 99f - .25f) / .6f));
+            column[y] = (color & 0x00FFFFFF) | Math.round(247 * k) << 24;
+        }
+        return Bitmap.createBitmap(column, 1, column.length, Bitmap.Config.ARGB_8888);
     }
 
     /** With no cover: a tinted tile with a music note, cached per accent pair. */
@@ -296,7 +316,9 @@ public class SpatchWidget extends AppWidgetProvider {
 
     /** The skip glyphs never change (fixed colour and size): built once. Declared after G_PREVIOUS/G_NEXT, which
      * skip() needs; static fields initialise in textual order. */
-    private static final Bitmap SKIP_PREV = skip(0, 108), SKIP_NEXT = skip(1, 108);
+    private static final Bitmap SKIP_PREV = skip(0, 108, false), SKIP_NEXT = skip(1, 108, false);
+    /** The same on a faint round seat, for the layouts where they sit on the cover. */
+    private static final Bitmap SEATED_PREV = skip(0, 120, true), SEATED_NEXT = skip(1, 120, true);
     /** The play/pause glyph for the current accent colour: rebuilt only when the colour changes, in colors(). Never
      * null, so a views() call before the first cover arrives still has something to draw. Also declared here, after
      * G_PLAY/G_PAUSE, for the same reason. */
@@ -327,10 +349,84 @@ public class SpatchWidget extends AppWidgetProvider {
         canvas.restore();
     }
 
-    /** Previous (kind 0) or next (kind 1): the player's plain glyph. */
-    private static Bitmap skip(int kind, int px) {
+    /** The player's heart (shapes.rs), filled once liked and outlined until then. */
+    private static Bitmap heart(boolean filled, int color, int px) {
         Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
-        float box = px * .62f, at = (px - box) / 2;
+        Path path = new Path();
+        for (int i = 0; i < 48; i++) {
+            double t = i / 48.0 * Math.PI * 2;
+            float x = 12f + .56f * (float) (16 * Math.pow(Math.sin(t), 3));
+            float y = 11.2f - .56f * (float) (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        path.close();
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        paint.setStyle(filled ? Paint.Style.FILL_AND_STROKE : Paint.Style.STROKE);
+        paint.setStrokeWidth(2);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        Canvas canvas = new Canvas(out);
+        canvas.scale(px / 24f, px / 24f);
+        canvas.drawPath(path, paint);
+        return out;
+    }
+
+    /** Shows the new heart at once, then saves; it flips back if Spotify refuses. */
+    private void toggleLike(Context context) {
+        PendingResult pending = goAsync();
+        Context appCtx = context.getApplicationContext();
+        WAKE.execute(() -> {
+            try {
+                loadPersisted(appCtx);
+                // A widget can outlive the app's process: bring the core back, without starting playback.
+                if (!ready && loadCore(appCtx)) ready = true;
+                if (!ready) return;
+                long deadline = SystemClock.uptimeMillis() + 6000;
+                while (!(CoreBridge.hasTransport() && SpatchUi.connectNative())) {
+                    if (SystemClock.uptimeMillis() >= deadline) return;
+                    Thread.sleep(150);
+                }
+                String track = uri;
+                if (!track.startsWith("spotify:")) return;
+                int before = liked >= 0 ? liked : SpatchUi.nativeSaved(track);
+                if (before < 0) return;
+                showLiked(appCtx, track, 1 - before);
+                if (!SpatchUi.nativeSave(track, before == 0)) showLiked(appCtx, track, before);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException e) {
+                Log.w("SpatchWidget", "like failed", e);
+            } finally {
+                if (pending != null) pending.finish();
+            }
+        });
+    }
+
+    /** A like made in the app, which the widget's heart should follow. */
+    static void likedChanged(String track, boolean saved) {
+        Context context = app;
+        if (context != null) showLiked(context, track, saved ? 1 : 0);
+    }
+
+    private static void showLiked(Context context, String track, int value) {
+        WORK.execute(() -> {
+            if (!track.equals(uri)) return;
+            liked = value;
+            redraw = true;
+            // seen is current, so this reads no new state that could still carry the old heart.
+            refresh(context, false);
+        });
+    }
+
+    /** Previous (kind 0) or next (kind 1): the player's plain glyph. */
+    private static Bitmap skip(int kind, int px, boolean seated) {
+        Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        if (seated) {
+            Paint seat = new Paint(Paint.ANTI_ALIAS_FLAG);
+            seat.setColor(0x2CFFFFFF);
+            new Canvas(out).drawCircle(px / 2f, px / 2f, px / 2f, seat);
+        }
+        float box = px * (seated ? .52f : .62f), at = (px - box) / 2;
         if (kind == 0) glyph(new Canvas(out), G_PREVIOUS, new float[] { 4, 5, 4, 19 }, 0xFFF3EEFF, at, at, box);
         else glyph(new Canvas(out), G_NEXT, new float[] { 20, 5, 20, 19 }, 0xFFF3EEFF, at, at, box);
         return out;
@@ -353,7 +449,8 @@ public class SpatchWidget extends AppWidgetProvider {
         int root = android.R.id.background;
         boolean modern = Build.VERSION.SDK_INT >= 31;
         if (modern) v.setColorStateList(root, "setBackgroundTintList", ColorStateList.valueOf(background));
-        if (modern && artSide > 0) {
+        boolean full = !layout.equals("spatch_widget_small"); // the cover is the widget itself
+        if (modern && artSide > 0 && !full) {
             for (String name : new String[] { "artwork", "thumbnail" }) {
                 int artId = id(context, name, "id");
                 v.setViewLayoutWidth(artId, artSide, android.util.TypedValue.COMPLEX_UNIT_DIP);
@@ -367,7 +464,7 @@ public class SpatchWidget extends AppWidgetProvider {
             v.setTextViewText(id(context, slots[k][0], "id"), slotTitle[i] == null ? "" : slotTitle[i]);
             v.setTextColor(id(context, slots[k][0], "id"), 0xFFF3EEFF);
             v.setTextViewText(id(context, slots[k][1], "id"), slotArtist[i] == null ? "" : slotArtist[i]);
-            v.setTextColor(id(context, slots[k][1], "id"), accent2);
+            v.setTextColor(id(context, slots[k][1], "id"), full ? accent : accent2);
             if (slotArt[i] != null) v.setImageViewBitmap(id(context, slots[k][2], "id"), slotArt[i]);
         }
         // A ViewFlipper restarts its animation on every setDisplayedChild, so it is sent only on the flip itself.
@@ -375,7 +472,8 @@ public class SpatchWidget extends AppWidgetProvider {
             v.setDisplayedChild(id(context, "text_container", "id"), shown);
             v.setDisplayedChild(id(context, "metadata", "id"), shown);
         }
-        if (backdrop != null) { v.setViewVisibility(id(context, "frame", "id"), View.VISIBLE); v.setImageViewBitmap(id(context, "frame", "id"), backdrop); }
+        if (full) v.setImageViewBitmap(id(context, "frame", "id"), fade(background));
+        else if (backdrop != null) { v.setViewVisibility(id(context, "frame", "id"), View.VISIBLE); v.setImageViewBitmap(id(context, "frame", "id"), backdrop); }
         else v.setViewVisibility(id(context, "frame", "id"), View.GONE);
         // The launcher starts whichever animated scallop is shown: on play, five bumps morph to eight and keep turning;
         // on pause, eight settle back to five. The equaliser bounces while playing.
@@ -384,14 +482,20 @@ public class SpatchWidget extends AppWidgetProvider {
         v.setViewVisibility(id(context, "header", "id"), playing ? View.VISIBLE : View.GONE);
         if (modern) {
             ColorStateList tint = ColorStateList.valueOf(accent);
-            for (String name : new String[] { "spinner", "image", "text1", "text2", "icon_view", "image_view" }) v.setColorStateList(id(context, name, "id"), "setIndeterminateTintList", tint);
+            for (String name : new String[] { "spinner", "image", "text1", "text2", "icon_view" }) v.setColorStateList(id(context, name, "id"), "setIndeterminateTintList", tint);
         }
+        if (modern) v.setColorStateList(id(context, "header", "id"), "setBackgroundTintList", ColorStateList.valueOf(background & 0x00FFFFFF | 0xCC000000));
+        if (modern && full) v.setColorStateList(android.R.id.button1, "setBackgroundTintList", ColorStateList.valueOf(background & 0x00FFFFFF | 0xCC000000));
+        v.setImageViewBitmap(android.R.id.button1, heart(liked == 1, liked == 1 ? accent : 0xFFF3EEFF, 72));
+        v.setInt(android.R.id.button1, "setImageAlpha", liked < 0 ? 110 : 255);
+        v.setContentDescription(android.R.id.button1, liked == 1 ? "Remove from Liked Songs" : "Add to Liked Songs");
+        v.setOnClickPendingIntent(android.R.id.button1, broadcast(context, LIKE));
         int icon = id(context, "icon", "id");
         v.setImageViewBitmap(icon, playing ? centerPause : centerPlay);
         v.setContentDescription(id(context, "play_button", "id"), playing ? "Pause" : "Play");
         int prevId = id(context, "previous_button", "id"), nextId = id(context, "next_button", "id");
-        v.setImageViewBitmap(prevId, SKIP_PREV);
-        v.setImageViewBitmap(nextId, SKIP_NEXT);
+        v.setImageViewBitmap(prevId, full ? SEATED_PREV : SKIP_PREV);
+        v.setImageViewBitmap(nextId, full ? SEATED_NEXT : SKIP_NEXT);
         v.setInt(prevId, "setImageAlpha", canPrevious ? 255 : 110);
         v.setInt(nextId, "setImageAlpha", canNext ? 255 : 110);
         v.setBoolean(prevId, "setEnabled", canPrevious);
@@ -411,6 +515,10 @@ public class SpatchWidget extends AppWidgetProvider {
 
     @Override public void onReceive(Context context, Intent intent) {
         attach(context);
+        if (LIKE.equals(intent.getAction())) {
+            toggleLike(context);
+            return;
+        }
         int cmd = -1;
         long val = 0;
         String target = "", ctxUri = "";

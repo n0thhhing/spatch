@@ -122,7 +122,10 @@ final class HomeScreen {
         scrim.setBackground(scrimBg);
         ui.colored(scrim, () -> scrimBg.setColors(new int[]{ui.surf & 0x00ffffff, (ui.surf & 0x00ffffff) | 0xc8000000, ui.surf}));
         hero.addView(scrim, new FrameLayout.LayoutParams(-1, ui.dp(130), Gravity.BOTTOM));
-        if (ui.pref("hero_wave", false)) hero.addView(new HeroWave(), new FrameLayout.LayoutParams(-1, ui.dp(56), Gravity.BOTTOM));
+        if (ui.pref("hero_wave", false)) {
+            ui.heroWave = new HeroWave();
+            hero.addView(ui.heroWave, new FrameLayout.LayoutParams(-1, ui.dp(56), Gravity.BOTTOM));
+        }
         LinearLayout words = ui.column();
         words.setPadding(ui.dp(18), 0, ui.dp(84), ui.dp(16));
         ui.heroTitle = ui.text("", 26, () -> ui.ink, true);
