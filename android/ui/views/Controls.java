@@ -131,6 +131,7 @@ final class Controls {
             sw.set(!sw.on);
             if (sw.on) ripple(line, sw);
             ui.prefs.edit().putBoolean(key, sw.on).apply();
+            Haptics.play(line, ui.prefs, sw.on ? Haptics.ON : Haptics.OFF);
             if (android.os.Build.VERSION.SDK_INT >= 30) line.setStateDescription(sw.on ? "On" : "Off");
             if (onChange != null) onChange.run();
             if (rebuild) {
@@ -444,7 +445,7 @@ final class Controls {
 
         private void start() {
             refreshing = true;
-            ui.tick(this);
+            Haptics.play(this, ui.prefs, Haptics.REFRESH);
             blob.spinning = true;
             badge.animate().cancel();
             badge.animate().translationY(ui.dp(14)).scaleX(1f).scaleY(1f).alpha(1f).setDuration(240)
@@ -827,7 +828,7 @@ final class Controls {
         private final RectF bubble = new RectF();
         private android.graphics.Shader waveShader;
         float preview = -1, amp = -1, grow = 0;
-        private int lastTenth = -1;
+        private int lastStep = -1;
         private String scrubUri = "";
         Wave() { super(ui.activity); setContentDescription("Playback position"); }
 
@@ -838,7 +839,7 @@ final class Controls {
 
         void cancelScrub() {
             preview = -1;
-            lastTenth = -1;
+            lastStep = -1;
             scrubUri = "";
             if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
         }
@@ -934,13 +935,12 @@ final class Controls {
                         return false;
                     }
                     preview = Math.max(0, Math.min(1, (e.getX() - ui.dp(16)) / Math.max(1, getWidth() - ui.dp(32))));
-                    // A light tick each time the drag crosses a tenth of the song.
-                    int tenth = (int) (preview * 10);
-                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastTenth = tenth;
-                    else if (tenth != lastTenth) {
-                        lastTenth = tenth;
-                        // Android 14's slider tick where there is one: lighter, and made for exactly this.
-                        if (ui.pref("haptics", true)) performHapticFeedback(android.os.Build.VERSION.SDK_INT >= 34 ? android.view.HapticFeedbackConstants.SEGMENT_FREQUENT_TICK : android.view.HapticFeedbackConstants.CLOCK_TICK);
+                    // A detent every twentieth of the song, growing firmer towards the end.
+                    int step = (int) (preview * 20);
+                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) lastStep = step;
+                    else if (step != lastStep) {
+                        lastStep = step;
+                        Haptics.play(this, ui.prefs, Haptics.DETENT, .4f + .6f * preview);
                     }
                     if (e.getActionMasked() == MotionEvent.ACTION_UP) {
                         long target = Math.round(ui.duration * (double) preview);

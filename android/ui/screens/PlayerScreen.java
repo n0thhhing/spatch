@@ -637,7 +637,6 @@ final class PlayerScreen {
             @Override public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
                 if (a == null || !ui.pref("swipe_skip", true) || Math.abs(b.getX() - a.getX()) < ui.dp(60) || Math.abs(b.getX() - a.getX()) < Math.abs(b.getY() - a.getY())) return false;
                 if (b.getX() < a.getX()) ui.command(NEXT, 0, ""); else ui.previousTrack();
-                ui.tick(v);
                 return true;
             }
         });
@@ -974,7 +973,7 @@ final class PlayerScreen {
             target = index;
             if (getChildCount() > 0) getChildAt(0).setPressed(false);
             getParent().requestDisallowInterceptTouchEvent(true);
-            if (ui.pref("haptics", true)) performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            Haptics.play(this, ui.prefs, Haptics.LIFT);
             setBackground(ui.round(ui.surfHi, 18)); // gives the shadow an outline to fall from
             animate().scaleX(1.03f).scaleY(1.03f).rotation(-1.2f).translationZ(ui.dp(10)).setDuration(180)
                 .setInterpolator(new android.view.animation.OvershootInterpolator(1.4f)).start();
@@ -991,7 +990,7 @@ final class PlayerScreen {
             int next = Math.max(first, Math.min(last, index + Math.round(dy / h)));
             if (next == target) return;
             target = next;
-            if (ui.pref("haptics", true)) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            Haptics.play(this, ui.prefs, Haptics.DETENT);
             for (int i = 0; i < tracks.getChildCount(); i++) {
                 View child = tracks.getChildAt(i);
                 if (!(child instanceof QueueRow) || child == this) continue;
@@ -1250,10 +1249,10 @@ final class PlayerScreen {
         if (current) { savedUri = track; ui.saved = want; }
         if (song instanceof Song) ((Song) song).liked = want;
         ui.refresh();
-        if (want && ui.pref("haptics", true)) {
-            // A like is a double tick: the heart's tap gave the first, this is the second a beat later.
+        if (want) {
+            // Played a beat late so it follows the heart's tap instead of cutting it off.
             View felt = ui.pLike != null ? ui.pLike : ui;
-            felt.postDelayed(() -> felt.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK), 90);
+            felt.postDelayed(() -> Haptics.play(felt, ui.prefs, Haptics.LIKE), 90);
         }
         if (want && current && ui.motion() && ui.pLike != null) {
             ui.pLike.setScaleX(.5f);

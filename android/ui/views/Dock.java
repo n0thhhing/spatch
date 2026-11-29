@@ -319,7 +319,7 @@ final class Dock {
             int target = targetAt(event);
             if (target >= 0 && target != navHover) {
                 navHover = target;
-                if (ui.pref("haptics", true)) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                Haptics.play(this, ui.prefs, Haptics.DETENT);
             }
         }
         @Override public boolean onInterceptTouchEvent(MotionEvent event) {
@@ -418,7 +418,6 @@ final class Dock {
                 else if (Math.abs(dx) > ui.dp(48) && Math.abs(dx) > Math.abs(dy)) {
                     flung[0] = true;
                     if (dx < 0) ui.command(PlayerScreen.NEXT, 0, ""); else ui.previousTrack();
-                    ui.tick(mini);
                 }
                 return flung[0];
             }

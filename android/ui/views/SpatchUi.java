@@ -661,7 +661,7 @@ public final class SpatchUi extends FrameLayout {
 
 
     void tick(View v) {
-        if (pref("haptics", true)) v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        Haptics.play(v, prefs, Haptics.TAP);
     }
 
     boolean motion() {
@@ -704,8 +704,8 @@ public final class SpatchUi extends FrameLayout {
 
     void command(int action, long value, String target) {
         if (action == PlayerScreen.NEXT || action == PlayerScreen.PLAY || action == PlayerScreen.SKIP_TO) prevTappedAt = 0;
-        // Every skip, from a button or a swipe anywhere, lands as one firm click.
-        if ((action == PlayerScreen.NEXT || action == PlayerScreen.PREVIOUS) && pref("haptics", true)) performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        // Every skip, from a button or a swipe anywhere, is felt in its direction.
+        if (action == PlayerScreen.NEXT || action == PlayerScreen.PREVIOUS) Haptics.play(this, prefs, action == PlayerScreen.NEXT ? Haptics.NEXT : Haptics.PREVIOUS);
         submit(COMMANDS, () -> {
             if (!playerCommand(action, value, target)) post(() -> {
                 if (OfficialPlayback.enabled()) { revision = -1; syncNativeState(); }
@@ -717,6 +717,7 @@ public final class SpatchUi extends FrameLayout {
     /** Restarts the song when well into it on the first tap, then forces skipping to the previous song on repeat taps or near the start. */
     void previousTrack() {
         if (!canPrevious) {
+            Haptics.play(this, prefs, Haptics.PREVIOUS);
             setPosition(0);
             command(PlayerScreen.SEEK, 0, "");
             return;

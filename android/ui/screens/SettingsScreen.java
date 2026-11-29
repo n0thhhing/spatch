@@ -276,7 +276,8 @@ final class SettingsScreen {
             ui.controls.toggle(gestures, "Double-tap to play or pause", "On the artwork in the player", "double_tap", true, false);
             ui.controls.toggle(gestures, "Swipe artwork to skip", "Flick the artwork left for next, right for previous", "swipe_skip", true, false);
             ui.controls.choice(gestures, "Hold-to-seek step", new String[]{"5 s", "10 s", "30 s"}, "seek_step", 1, false);
-            ui.controls.toggle(gestures, "Haptics", "Little taps on buttons", "haptics", true, false);
+            ui.controls.toggle(gestures, "Haptics", "Feedback for buttons, switches, skips, likes and scrubbing", "haptics", true, false);
+            ui.controls.choice(gestures, "Haptic strength", new String[]{"Soft", "Medium", "Strong"}, "haptic_strength", 1, false);
             break;
         }
         case 4: {
