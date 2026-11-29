@@ -717,8 +717,10 @@ final class Controls {
             long now = SystemClock.uptimeMillis();
             float dt = spunAt == 0 ? 0f : Math.min(50, now - spunAt) / 1000f;
             spunAt = now;
-            if ((on || ui.buffering) && ui.motion()) { angle = (angle + dt * (ui.buffering ? 130f : 21f)) % 360f; c.rotate(angle); }
+            if ((on || ui.buffering) && ui.motion()) angle = (angle + dt * (ui.buffering ? 130f : 21f)) % 360f;
             else spunAt = 0;
+            // Kept while paused, so the five lobes settle where the nine had turned to instead of jumping upright.
+            c.rotate(angle);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(ui.accent);
             c.drawPath(scallop, paint);
