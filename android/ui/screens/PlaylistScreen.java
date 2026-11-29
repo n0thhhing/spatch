@@ -687,6 +687,7 @@ final class PlaylistScreen {
         LinearLayout listTop = land ? rightPane : header;
         android.widget.EditText songSearch = null;
         TextView sortPill = null;
+        LinearLayout toolsRow = null;
         if (!detail && allSongs.size() > 1) {
             // Search and sort inside the playlist, done in Rust over the songs already here.
             LinearLayout tools = ui.row();
@@ -717,6 +718,7 @@ final class PlaylistScreen {
                 sortBg.setStroke(Math.max(1, ui.dp(.8f)), active ? (ui.accent & 0x00ffffff) | 0x40000000 : (ui.ink & 0x00ffffff) | 0x12000000);
             });
             tools.addView(sortPill, ui.lp(-2, ui.dp(44)));
+            toolsRow = tools;
             LinearLayout.LayoutParams tp = ui.fill(-2);
             if (!land) tp.topMargin = ui.dp(14);
             listTop.addView(tools, tp);
@@ -829,7 +831,13 @@ final class PlaylistScreen {
             list.setVerticalFadingEdgeEnabled(true); // rows fade out under the search bar instead of being sliced off
             list.setFadingEdgeLength(ui.dp(28));
             list.setOnScrollListener(ui.dockUi.new DockScroll());
-            rightPane.setPadding(ui.dp(10), ui.inset.top + ui.dp(12), ui.dp(18), 0);
+            // The more button ends the search and sort row; floated in the corner it covered the sort pill.
+            if (toolsRow != null) {
+                LinearLayout.LayoutParams mp = ui.lp(ui.dp(44), ui.dp(44));
+                mp.leftMargin = ui.dp(8);
+                toolsRow.addView(moreBox, mp);
+            }
+            rightPane.setPadding(ui.dp(10), ui.inset.top + ui.dp(toolsRow != null ? 12 : 54), ui.dp(18), 0);
             rightPane.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
             split.addView(rightPane, new LinearLayout.LayoutParams(0, -1, 1.25f));
             page.addView(split, new FrameLayout.LayoutParams(-1, -1));
@@ -837,9 +845,11 @@ final class PlaylistScreen {
             FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP | Gravity.START);
             bp.setMargins(ui.dp(14), ui.inset.top + ui.dp(6), 0, 0);
             page.addView(backBox, bp);
-            FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP | Gravity.END);
-            mp.setMargins(0, ui.inset.top + ui.dp(6), ui.dp(14), 0);
-            page.addView(moreBox, mp);
+            if (toolsRow == null) {
+                FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(ui.dp(42), ui.dp(42), Gravity.TOP | Gravity.END);
+                mp.setMargins(0, ui.inset.top + ui.dp(6), ui.dp(14), 0);
+                page.addView(moreBox, mp);
+            }
         } else {
             ListView list = ui.entryList(ui.playlistTracks, header);
             list.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);

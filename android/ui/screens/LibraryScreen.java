@@ -66,8 +66,12 @@ final class LibraryScreen {
         chipScroll.setHorizontalScrollBarEnabled(false);
         chipScroll.setHorizontalFadingEdgeEnabled(true);
         chipScroll.setFadingEdgeLength(ui.dp(24));
-        chipScroll.setPadding(ui.dp(land ? 12 : 18), 0, ui.dp(land ? 4 : 18), ui.dp(land ? 0 : 6));
+        chipScroll.setPadding(0, 0, 0, ui.dp(land ? 0 : 6));
         LinearLayout chips = ui.row();
+        // The side room goes on the row, not the scroller: the scroller's edge fades only cover the area inside its
+        // padding, so chips scrolled into that padding showed at full strength beside a faded slab.
+        chips.setPadding(ui.dp(land ? 12 : 18), 0, ui.dp(land ? 4 : 18), 0);
+        chips.setClipToPadding(false);
         boolean[] azState = { ui.pref("library_az", false) };
         TextView sort = ui.chip(azState[0] ? "A–Z" : "Recent", () -> ui.ink, () -> ui.surfHi, 19);
         chips.addView(sort, ui.lp(-2, ui.dp(38)));

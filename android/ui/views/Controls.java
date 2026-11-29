@@ -499,8 +499,11 @@ final class Controls {
             setPadding(pad, pad, pad, pad);
             setClipChildren(false);
             setClipToPadding(false);
-            ui.bgRound(this, radiusDp, trackColor);
-            ui.colored(this, () -> { syncTextColors(); invalidate(); });
+            // One recolour hook for both: a second colored() call replaces the first, which left the track on
+            // whatever colour it was built with (white labels on a light track after the palette changed).
+            android.graphics.drawable.GradientDrawable track = ui.round(trackColor.get(), radiusDp);
+            setBackground(track);
+            ui.colored(this, () -> { track.setColor(trackColor.get()); syncTextColors(); invalidate(); });
             android.widget.LinearLayout row = ui.row();
             row.setClipChildren(false);
             row.setClipToPadding(false);
@@ -532,17 +535,26 @@ final class Controls {
 
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            // Allow the pill to overshoot slightly past the track border without getting clipped by ancestor wrappers.
-            for (android.view.ViewParent up = getParent(); up instanceof android.view.ViewGroup && up != ui; up = up.getParent()) {
+            // Allow the pill to overshoot slightly past the track border without getting clipped by its wrappers.
+            // A parent's clipChildren is what clips each of its children to its own bounds, so a wrapper that also
+            // holds a scrolling list keeps it: otherwise that list's scrolled-away rows draw over the rest of the
+            // page (search shortcuts over the search box, settings rows under the status bar).
+            int levels = 0;
+            for (android.view.ViewParent up = getParent(); up instanceof android.view.ViewGroup && up != ui && levels < 3; up = up.getParent(), levels++) {
                 android.view.ViewGroup g = (android.view.ViewGroup) up;
-                if (g instanceof android.widget.HorizontalScrollView) {
-                    g.setClipToPadding(false);
-                    break;
-                }
-                if (g instanceof android.widget.ScrollView || g instanceof android.widget.AbsListView) break;
+                if (scrolls(g) || holdsScroller(g)) break;
                 g.setClipChildren(false);
                 g.setClipToPadding(false);
             }
+        }
+
+        private boolean scrolls(View v) {
+            return v instanceof android.widget.ScrollView || v instanceof android.widget.HorizontalScrollView || v instanceof android.widget.AbsListView;
+        }
+
+        private boolean holdsScroller(android.view.ViewGroup g) {
+            for (int i = 0; i < g.getChildCount(); i++) if (scrolls(g.getChildAt(i))) return true;
+            return false;
         }
 
         void animateFrom(int prev) {

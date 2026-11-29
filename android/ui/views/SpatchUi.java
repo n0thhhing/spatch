@@ -462,6 +462,11 @@ public final class SpatchUi extends FrameLayout {
         paletteAnim.start();
     }
 
+    private int[] topScrimColors() {
+        int base = bg & 0x00ffffff;
+        return new int[]{base | 0xe6000000, base | 0xe6000000, base | 0xb0000000, base};
+    }
+
     static int blend(int a, int b, float t) {
         return Color.rgb(Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * t), Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * t),
             Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
@@ -1193,12 +1198,13 @@ public final class SpatchUi extends FrameLayout {
         colored(fade, () -> fadeBg.setColors(new int[]{bg & 0x00ffffff, (bg & 0x00ffffff) | 0xd8000000, bg, bg}));
         addView(fade, new LayoutParams(-1, dockRoom() + dp(20), Gravity.BOTTOM));
         if (landscape() || dockUi.frosted) fade.setVisibility(GONE); // no fade when frosted glass blurs the page itself
-        // Subtle edge-to-edge top fade so scrolled content softens behind the clock/icons without a hard solid bar.
+        // Edge-to-edge top fade so scrolled content softens behind the clock/icons without a hard solid bar. It has to
+        // be mostly opaque behind the status bar itself, or headings scrolled under it read through the icons.
         View scrim = new View(activity);
         topScrim = scrim;
-        GradientDrawable topBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{(bg & 0x00ffffff) | 0x48000000, bg & 0x00ffffff});
+        GradientDrawable topBg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, topScrimColors());
         scrim.setBackground(topBg);
-        colored(scrim, () -> topBg.setColors(new int[]{(bg & 0x00ffffff) | 0x48000000, bg & 0x00ffffff}));
+        colored(scrim, () -> topBg.setColors(topScrimColors()));
         addView(scrim, new LayoutParams(-1, inset.top + dp(16), Gravity.TOP));
         dock = column();
         // A swipe nudges the mini player sideways past the dock's padding (and the rail's narrow edge); let it show.
@@ -2126,13 +2132,29 @@ public final class SpatchUi extends FrameLayout {
             sheetExtra = null;
         }
         // A long list scrolls inside the sheet instead of running off the screen.
+        // In landscape the 62% cap left a half-cut last option above empty space, so there the list takes whatever the
+        // heading leaves below the status bar; a fade at the cut edge shows that more rows scroll into view.
         int most = Math.round(getHeight() * .62f);
         ScrollView choices = new ScrollView(activity) {
             @Override protected void onMeasure(int w, int h) {
-                super.onMeasure(w, most > 0 ? MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST) : h);
+                int used = card.getPaddingTop() + card.getPaddingBottom();
+                for (int i = 0; i < card.getChildCount(); i++) {
+                    View c = card.getChildAt(i);
+                    if (c == this || c.getVisibility() == GONE) continue;
+                    used += c.getMeasuredHeight();
+                    if (c.getLayoutParams() instanceof MarginLayoutParams) {
+                        MarginLayoutParams m = (MarginLayoutParams) c.getLayoutParams();
+                        used += m.topMargin + m.bottomMargin;
+                    }
+                }
+                int room = SpatchUi.this.getHeight() - inset.top - dp(12) - used;
+                int cap = landscape() ? room : Math.min(most, room);
+                super.onMeasure(w, cap > 0 ? MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST) : h);
             }
         };
         choices.setVerticalScrollBarEnabled(false);
+        choices.setVerticalFadingEdgeEnabled(true);
+        choices.setFadingEdgeLength(dp(28));
         LinearLayout list = column();
         choices.addView(list);
         if (filterable) {
