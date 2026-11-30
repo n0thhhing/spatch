@@ -137,7 +137,7 @@ fn lobes(count: usize, leaf: f32) -> Vec<f32> {
 fn morph(kind: &str) -> Vec<f32> {
     let radii = match kind {
         "cookie4" => rays(&star(4, 0.72, 0.34, 0.34)),
-        "cookie5" => rays(&star(5, 0.8, 0.3, 0.3)),
+        "cookie5" => rays(&star(5, 0.7, 0.38, 0.2)),
         "cookie6" => rays(&star(6, 0.75, 0.3, 0.3)),
         "cookie8" => rays(&star(8, 0.8, 0.24, 0.24)),
         "cookie9" => rays(&star(9, 0.8, 0.22, 0.22)),
