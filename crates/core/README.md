@@ -29,7 +29,11 @@ Equalizer & sound opens directly to a draggable 10-band curve with 0.1 dB fine a
 
 Advanced EQ uses Android DynamicsProcessing with 64 bands for headphone corrections, falling back to 32/10 bands or the device equalizer when needed. Advanced dynamics and channel balance need DynamicsProcessing; bass boost, virtualizer and insert reverb depend on the device’s effects. Settings reports unavailable effects instead of treating a successful toggle as proof of processing. Legacy mode may affect other apps’ audio. Spotify’s own session hooks provide detection without Wavelet’s cross-app DUMP/notification access setup. Acoustic results and manufacturer support still need testing on a physical phone.
 
-The **Visualizer** choice offers Bars, Ring, Off, Contour and Shapes, with a live preview under it. Shapes cuts the cover to Material 3 Expressive
+The **Visualizer** choice offers Bars, Ring, Off, Contour, Shapes and Scope, with a live preview under it. **Response**
+sets how the bars and contour answer: Calm, Normal, Lively (the plain shape with the top lifted a little and a punch
+on every hit) or Decibels (the classic equalizer scale). With **Read audio directly** the analysis runs at full
+precision with a 4096-sample window below 320 Hz; Android's Visualizer gives an 8-bit FFT. Scope draws the waveform
+round the cover. Shapes cuts the cover to Material 3 Expressive
 shapes (cookies, clovers, bursts, a flower, rounded polygons) chosen by the music: soft cookies for quiet passages,
 round lobes for bass-heavy ones, points for bright ones and polygons in between. Each song is judged against itself
 (the last second against the last eight), so drops, breakdowns and bright choruses switch the family whatever the
@@ -46,8 +50,11 @@ pause), ending with a picture of the week to share; once the week has ten minute
 on Home opens it too. Home's **On repeat** shelf shows songs heard at least twice lately, and **Around this time** the songs you usually
 play within an hour of now (Settings can hide either).
 
-Hold a lyric line to share it, with the line after it, as a picture: the card is saved to Pictures/Spatch and handed to
-Android's share sheet (Android 10+), or the lines can be copied.
+Hold a lyric line (or use the share button in the lyrics bar) to share it, with the line after it, as a picture; the
+sheet can add lines up to four or take one away. The card is saved to Pictures/Spatch and handed to Android's share
+sheet (Android 10+), or the lines can be copied. The play log can be turned off or cleared in Downloads & storage.
+
+The queue's **Clear queue** takes out every song you added yourself in one request; the list keeps playing on.
 
 **Follow the music** makes the immersive glow, shockwaves and motes react to Spotify’s playback session; Android lists that capture as microphone access. Live Spotify search, profile and playlist mutation use the existing authenticated core session.
 
