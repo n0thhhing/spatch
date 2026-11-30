@@ -129,9 +129,21 @@ final class LibraryScreen {
             View shownView;
             if (shown.isEmpty() && ui.query.isEmpty()) {
                 LinearLayout emptyBox = ui.column();
-                TextView note = ui.text(ui.filter == SpatchUi.DOWNLOADED && ui.libraryReady ? "Nothing downloaded yet. Open a playlist, album or podcast and tap its download button." : ui.libraryStatus, 14, () -> ui.inkDim, false);
-                note.setPadding(ui.dp(22), ui.dp(20), ui.dp(22), 0);
-                emptyBox.addView(note);
+                if (ui.libraryReady) {
+                    int f = ui.filter;
+                    String glyph = f == 1 ? "album" : f == 2 ? "artist" : f == SpatchUi.DOWNLOADED ? "download" : f == 0 ? "library" : "note";
+                    String badge = f == 1 ? "badge6" : f == 2 ? "badge8" : f == SpatchUi.DOWNLOADED ? "badge4" : "button5";
+                    String title = f == 0 ? "No playlists yet" : f == 1 ? "No albums yet" : f == 2 ? "No artists yet" : f == 3 ? "No podcasts yet"
+                        : f == SpatchUi.DOWNLOADED ? "Nothing downloaded yet" : "Nothing saved here yet";
+                    String hint = f == 0 ? "Make one with + or follow one you like" : f == 1 ? "Save an album and it shows up here"
+                        : f == 2 ? "Follow an artist and they show up here" : f == 3 ? "Follow a show and it shows up here"
+                        : f == SpatchUi.DOWNLOADED ? "Open a playlist, album or podcast and tap its download button" : "Like songs, save albums and follow artists to fill it";
+                    emptyBox.addView(ui.emptyState(glyph, badge, title, hint), ui.fill(-2));
+                } else {
+                    TextView note = ui.text(ui.libraryStatus, 14, () -> ui.inkDim, false);
+                    note.setPadding(ui.dp(22), ui.dp(20), ui.dp(22), 0);
+                    emptyBox.addView(note);
+                }
                 libraryRecoveryActions(emptyBox, true);
                 shownView = emptyBox;
             } else {
