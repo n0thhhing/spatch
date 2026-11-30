@@ -704,6 +704,7 @@ fn shader_source(name: &str) -> Option<&'static str> {
         "frost" => Some(include_str!("../shaders/frost.agsl")),
         "spectrum" => Some(include_str!("../shaders/spectrum.agsl")),
         "tides" => Some(include_str!("../shaders/tides.agsl")),
+        "shapes" => Some(include_str!("../shaders/shapes.agsl")),
         _ => None,
     }
 }
@@ -721,7 +722,7 @@ pub extern "system" fn Java_spatch_GpuFx_nativeShader(mut env: JNIEnv, _: JClass
 mod shader_tests {
     #[test]
     fn every_shader_has_an_entry_point() {
-        for name in ["field", "ambient", "ring", "grain", "wavy_progress", "halo", "frost", "spectrum", "tides"] {
+        for name in ["field", "ambient", "ring", "grain", "wavy_progress", "halo", "frost", "spectrum", "tides", "shapes"] {
             assert!(super::shader_source(name).unwrap().contains("half4 main(float2 p)"), "{name}");
         }
         assert!(super::shader_source("missing").is_none());

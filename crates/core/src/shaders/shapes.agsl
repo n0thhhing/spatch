@@ -1,0 +1,54 @@
+// The Shapes visualizer's cover: the artwork cut to the current Material shape, a soft rim of light inside its edge
+// and a glow outside it that swells with the bass. The shape arrives as 144 radii (one per 2.5 degree ray, a fraction
+// of `size`) packed four to a float4. Arrays may only be indexed by loop counters here, so the rays around a pixel are
+// found by walking the packed array; pixels well inside or outside the outline skip that walk.
+uniform shader image;
+uniform float2 center;
+uniform float size;
+uniform float turn;
+uniform float inner;
+uniform float glow;
+uniform float bass;
+uniform float4 radii[36];
+layout(color) uniform half4 a;
+layout(color) uniform half4 b;
+const float TAU = 6.2831853;
+float ray(float4 q, int c) {
+  return c == 0 ? q.x : c == 1 ? q.y : c == 2 ? q.z : q.w;
+}
+int wrap(int i) {
+  return i < 0 ? i + 144 : i > 143 ? i - 144 : i;
+}
+// A Catmull-Rom curve through the four rays around the pixel's angle keeps the outline smooth between rays.
+float edge(float ang) {
+  float u = fract((ang - turn) / TAU) * 144.0;
+  int i = int(floor(u));
+  int i0 = wrap(i - 1), i2 = wrap(i + 1), i3 = wrap(i + 2);
+  float r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+  for (int v = 0; v < 36; v++) {
+    if (v == i0 / 4) r0 = ray(radii[v], i0 - v * 4);
+    if (v == i / 4) r1 = ray(radii[v], i - v * 4);
+    if (v == i2 / 4) r2 = ray(radii[v], i2 - v * 4);
+    if (v == i3 / 4) r3 = ray(radii[v], i3 - v * 4);
+  }
+  float t = u - float(i);
+  return size * (r1 + 0.5 * t * (r2 - r0 + t * (2.0 * r0 - 5.0 * r1 + 4.0 * r2 - r3 + t * (3.0 * (r1 - r2) + r3 - r0))));
+}
+half4 main(float2 p) {
+  float2 d = p - center;
+  float r = length(d);
+  // Well inside the shallowest valley: plain artwork, no rim.
+  if (r < inner * size - glow * 2.0) return image.eval(p);
+  if (r > size + glow * 4.0) return half4(0.0);
+  float ang = atan(d.y, d.x);
+  float dist = r - edge(ang);
+  float sweep = fract(ang / TAU);
+  half3 tint = mix(a.rgb, b.rgb, 1.0 - abs(fract(sweep * 2.0) * 2.0 - 1.0));
+  half4 art = image.eval(p);
+  float body = clamp(0.5 - dist, 0.0, 1.0);
+  // A thin band of accent light just inside the edge, brighter on a kick of bass.
+  float rim = exp(min(dist, 0.0) / (glow * 0.6)) * (0.3 + 0.4 * bass) * body;
+  half3 lit = art.rgb + (tint - art.rgb * tint) * rim;
+  float halo = exp(-max(dist, 0.0) / glow) * (0.3 + 0.4 * bass) * (1.0 - body);
+  return half4(lit * body + tint * halo, art.a * body + halo);
+}

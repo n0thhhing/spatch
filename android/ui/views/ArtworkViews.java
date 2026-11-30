@@ -564,9 +564,15 @@ final class ArtworkViews {
         private long fadeAt, lastFrame;
         private float bassBreath;
         private final float[] level = new float[36], ringTargets = new float[36];
-        /** The Shapes style's outlines from Rust ("morph0", "morph1", ...), 72 unit points each. */
+        /** The Shapes style's Material outlines from Rust ("morph0", "morph1", ...), as the radius of each of 144 evenly spaced rays. */
         private final float[][] morphs;
-        private final float[] morphXy = new float[144];
+        /** The outline this frame, between two shapes: its radii, their smallest, its size and turn (radians). */
+        private final float[] shapeR = new float[144], morphXy = new float[288];
+        private float shapeMin, shapeSize, shapeTurn;
+        private final Path shapePath = new Path();
+        private Shader shapeShader;
+        private android.graphics.BitmapShader artShader;
+        private Bitmap artShaderFor;
         private int morphFrom, morphTo;
         private float morph = 1f, morphTurn;
         private long morphAt;
@@ -575,7 +581,11 @@ final class ArtworkViews {
             super(ui.activity);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             java.util.ArrayList<float[]> found = new java.util.ArrayList<>();
-            for (float[] g; (g = SpatchUi.nativeGeometry("morph" + found.size())) != null && g.length > 0; ) found.add(g);
+            for (float[] g; (g = SpatchUi.nativeGeometry("morph" + found.size())) != null && g.length == 288; ) {
+                float[] radii = new float[144];
+                for (int i = 0; i < 144; i++) radii[i] = (float) Math.hypot(g[2 * i], g[2 * i + 1]);
+                found.add(radii);
+            }
             morphs = found.toArray(new float[0][]);
         }
 
@@ -623,6 +633,82 @@ final class ArtworkViews {
         }
 
         private int withAlpha(int colour, int alpha) { return (colour & 0xffffff) | alpha << 24; }
+
+        /** A closed outline through 144 ray ends, smoothed by running quadratic curves through their midpoints. */
+        private void rayPath(Path path, float[] xy) {
+            path.rewind();
+            path.moveTo((xy[286] + xy[0]) * .5f, (xy[287] + xy[1]) * .5f);
+            for (int i = 0; i < 144; i++) {
+                int n = (i + 1) % 144;
+                path.quadTo(xy[2 * i], xy[2 * i + 1], (xy[2 * i] + xy[2 * n]) * .5f, (xy[2 * i + 1] + xy[2 * n + 1]) * .5f);
+            }
+            path.close();
+        }
+
+        /** The current shape's outline, pushed out by `pad` px plus `reach` px times the band level under each ray. */
+        private void shapeOutline(Path path, float cx, float cy, float pad, float reach, int bars) {
+            for (int i = 0; i < 144; i++) {
+                double a = i / 144.0 * Math.PI * 2 + shapeTurn;
+                // The bands stay fixed on screen (bass at the top) while the shape turns under them.
+                int k = (int) ((a / (Math.PI * 2) + .25) % 1.0 * bars + bars) % bars;
+                float r = shapeR[i] * shapeSize + pad + (reach > 0 ? reach * Math.min(1f, level[k < bars / 2 ? k : bars - 1 - k]) : 0f);
+                morphXy[2 * i] = cx + (float) Math.cos(a) * r;
+                morphXy[2 * i + 1] = cy + (float) Math.sin(a) * r;
+            }
+            rayPath(path, morphXy);
+        }
+
+        /**
+         * Draws the artwork cut to the current shape. With GPU effects one shader pass does the cut, an inner rim of
+         * accent light and an outer glow; otherwise the cover is clipped to the smoothed outline.
+         */
+        private void shapeCover(Canvas c, Bitmap b, Bitmap old, float fade, float cx, float cy) {
+            if (old != null || b == null || !GpuFx.shaders(ui.prefs) || !c.isHardwareAccelerated() || !shapeCoverGpu(c, b, fade, cx, cy)) {
+                shapeOutline(shapePath, cx, cy, 0f, 0f, 72);
+                c.save();
+                c.clipPath(shapePath);
+                if (b == null) {
+                    paint.setColor(ui.surfHi);
+                    c.drawCircle(cx, cy, shapeSize, paint);
+                } else {
+                    if (old != null) cover(c, old, cx, cy, shapeSize, 255);
+                    cover(c, b, cx, cy, shapeSize, Math.round(255 * fade));
+                }
+                c.restore();
+            }
+        }
+
+        private boolean shapeCoverGpu(Canvas c, Bitmap b, float fade, float cx, float cy) {
+            if (shapeShader == null) shapeShader = GpuFx.shader("shapes");
+            if (shapeShader == null) return false;
+            if (artShader == null || artShaderFor != b) {
+                artShader = new android.graphics.BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                artShaderFor = b;
+            }
+            float k = Math.max(shapeSize * 2 / b.getWidth(), shapeSize * 2 / b.getHeight());
+            m.setScale(k, k);
+            m.postTranslate(cx - b.getWidth() * k / 2, cy - b.getHeight() * k / 2);
+            m.postRotate(angle, cx, cy);
+            artShader.setLocalMatrix(m);
+            android.graphics.RuntimeShader rs = (android.graphics.RuntimeShader) shapeShader;
+            rs.setInputShader("image", artShader);
+            rs.setFloatUniform("center", cx, cy);
+            rs.setFloatUniform("size", shapeSize);
+            rs.setFloatUniform("turn", shapeTurn);
+            rs.setFloatUniform("inner", shapeMin);
+            rs.setFloatUniform("glow", ui.dp(7));
+            rs.setFloatUniform("bass", bassBreath);
+            rs.setFloatUniform("radii", shapeR);
+            rs.setColorUniform("a", ui.accent);
+            rs.setColorUniform("b", ui.accent2);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(rs);
+            paint.setAlpha(Math.round(255 * fade));
+            c.drawCircle(cx, cy, shapeSize + ui.dp(28), paint);
+            paint.setShader(null);
+            paint.setAlpha(255);
+            return true;
+        }
 
         private final String[] LEVEL_NAMES = {"l0", "l1", "l2", "l3", "l4", "l5", "l6", "l7", "l8"};
 
@@ -697,22 +783,47 @@ final class ArtworkViews {
             float fade = previous == null ? 1f : Math.min(1f, (now - fadeAt) / 450f);
             if (fade >= 1f) previous = null;
             if (ui.pref("cover_glow", true)) glow(c, cx, cy, s / 2f);
-            c.save();
-            clip.rewind();
-            clip.addCircle(cx, cy, pulseR, Path.Direction.CW);
-            c.clipPath(clip);
             float dt = lastFrame == 0 ? .016f : Math.min(.05f, (now - lastFrame) / 1000f);
             lastFrame = now;
-            if (shown != null) {
-                if (run && ui.pref("spin", true)) angle = (angle + 7.2f * dt) % 360f;
-                paint.setShader(null);
-                if (previous != null) cover(c, previous, cx, cy, pulseR, 255);
-                cover(c, shown, cx, cy, pulseR, Math.round(255 * fade));
+            if (shown != null && run && ui.pref("spin", true)) angle = (angle + 7.2f * dt) % 360f;
+            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing Material shapes.
+            int style = ui.prefs.getInt("viz", 0);
+            boolean shapes = style == 4 && morphs.length > 1;
+            if (shapes) {
+                // A strong kick moves to the next shape; quiet stretches still change every few seconds.
+                long gap = now - morphAt;
+                if (run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
+                    morphFrom = morphTo;
+                    morphTo = (morphTo + 1) % morphs.length;
+                    morph = animate ? 0f : 1f;
+                    morphAt = now;
+                }
+                if (morph < 1f) morph = Math.min(1f, morph + dt / .45f);
+                // Bass gives the turning shape a push on top of the artwork's own spin.
+                if (run) morphTurn = (morphTurn + dt * .9f * bassBreath) % (float) (Math.PI * 2);
+                float e = morph * morph * (3f - 2f * morph);
+                float[] from = morphs[morphFrom], to = morphs[morphTo];
+                shapeMin = 1f;
+                for (int i = 0; i < 144; i++) shapeMin = Math.min(shapeMin, shapeR[i] = from[i] + (to[i] - from[i]) * e);
+                // No ring is drawn in this style, so the shape's tips may reach a little into the bars' space.
+                shapeSize = (ring + bar * .2f) * (1f + bassBreath * .05f);
+                shapeTurn = (float) Math.toRadians(angle) + morphTurn;
+                shapeCover(c, shown, previous, fade, cx, cy);
             } else {
-                paint.setColor(ui.surfHi);
-                c.drawCircle(cx, cy, pulseR, paint);
+                c.save();
+                clip.rewind();
+                clip.addCircle(cx, cy, pulseR, Path.Direction.CW);
+                c.clipPath(clip);
+                if (shown != null) {
+                    paint.setShader(null);
+                    if (previous != null) cover(c, previous, cx, cy, pulseR, 255);
+                    cover(c, shown, cx, cy, pulseR, Math.round(255 * fade));
+                } else {
+                    paint.setColor(ui.surfHi);
+                    c.drawCircle(cx, cy, pulseR, paint);
+                }
+                c.restore();
             }
-            c.restore();
             if (fade < 1f && isShown() && getWindowVisibility() == VISIBLE) postInvalidateOnAnimation();
             if (sweep == null || sweepA != ui.accent || sweepB != ui.accent2 || sweepCx != cx || sweepCy != cy) {
                 sweepA = ui.accent;
@@ -721,12 +832,10 @@ final class ArtworkViews {
                 sweepCy = cy;
                 sweep = new SweepGradient(cx, cy, new int[]{ui.accent, ui.accent2, ui.accent, ui.accent2, ui.accent}, null);
             }
-            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing shapes.
-            int style = ui.prefs.getInt("viz", 0);
             paint.setShader(sweep);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(ringStroke);
-            if (style != 2) c.drawCircle(cx, cy, ring, paint);
+            if (style != 2 && !shapes) c.drawCircle(cx, cy, ring, paint);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeWidth(stroke);
             float t = now / 1000f;
@@ -800,49 +909,13 @@ final class ArtworkViews {
                 paint.setAlpha(255);
                 paint.setStrokeWidth(ui.dp(2.5f));
                 c.drawPath(contour, paint);
-            } else if (style == 4 && morphs.length > 1) {
-                // A strong kick moves to the next shape; quiet stretches still change every few seconds.
-                long gap = now - morphAt;
-                if (run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
-                    morphFrom = morphTo;
-                    morphTo = (morphTo + 1) % morphs.length;
-                    morph = animate ? 0f : 1f;
-                    morphAt = now;
-                }
-                if (morph < 1f) { morph = Math.min(1f, morph + dt / .45f); settling = true; }
-                if (run) morphTurn = (morphTurn + dt * (.15f + .9f * bassBreath)) % (float) (Math.PI * 2);
-                float e = morph * morph * (3f - 2f * morph);
-                float[] from = morphs[morphFrom], to = morphs[morphTo];
-                float baseR = ring + ui.dp(8), span = (bar - ui.dp(6)) * .92f * (1f + bassBreath * .5f);
-                for (int i = 0; i < 72; i++) {
-                    float x = from[2 * i] + (to[2 * i] - from[2 * i]) * e, y = from[2 * i + 1] + (to[2 * i + 1] - from[2 * i + 1]) * e;
-                    // Both shapes sample the same angles, so the morph only changes each point's radius.
-                    float depth = Math.max(0f, Math.min(1f, ((float) Math.hypot(x, y) - .55f) / .45f));
-                    double a = i / 72.0 * Math.PI * 2 + morphTurn;
-                    // The bars' bands stay fixed on screen (bass at the top) while the shape turns under them.
-                    int k = (int) ((a + Math.PI / 2) / (Math.PI * 2) * 72) % 72;
-                    float r = baseR + span * (.6f * depth + .4f * Math.min(1f, level[k < half ? k : bars - 1 - k]));
-                    morphXy[2 * i] = cx + (float) Math.cos(a) * r;
-                    morphXy[2 * i + 1] = cy + (float) Math.sin(a) * r;
-                }
-                contour.rewind();
-                contour.moveTo((morphXy[142] + morphXy[0]) * .5f, (morphXy[143] + morphXy[1]) * .5f);
-                for (int i = 0; i < 72; i++) {
-                    int n = (i + 1) % 72;
-                    contour.quadTo(morphXy[2 * i], morphXy[2 * i + 1], (morphXy[2 * i] + morphXy[2 * n]) * .5f, (morphXy[2 * i + 1] + morphXy[2 * n + 1]) * .5f);
-                }
-                contour.close();
-                c.save();
-                clip.rewind();
-                clip.addCircle(cx, cy, ring, Path.Direction.CW);
-                if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(clip);
-                paint.setStyle(Paint.Style.FILL);
-                paint.setAlpha(46);
-                c.drawPath(contour, paint);
-                c.restore();
+            } else if (shapes) {
+                // A second outline floats just outside the shape and rides the bands outward.
+                if (morph < 1f) settling = true;
+                shapeOutline(contour, cx, cy, ui.dp(7), (bar - ui.dp(6)) * .55f, bars);
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeJoin(Paint.Join.ROUND);
-                paint.setAlpha(72);
+                paint.setAlpha(64);
                 paint.setStrokeWidth(ui.dp(6));
                 c.drawPath(contour, paint);
                 paint.setAlpha(255);

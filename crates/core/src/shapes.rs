@@ -38,45 +38,137 @@ fn polygon(count: usize, radius: impl Fn(f32) -> f32) -> Vec<f32> {
         .collect()
 }
 
-/// A regular `sides`-gon with its corners pulled `round` of the way toward the circle, corner at angle 0.
-fn rounded(sides: f32, round: f32) -> impl Fn(f32) -> f32 {
-    move |a| {
-        let half = TAU / sides / 2.0;
-        let flat = half.cos() / ((a.rem_euclid(2.0 * half)) - half).cos();
-        flat + (1.0 - flat) * round
-    }
-}
+/// Rays per expressive shape; enough for twelve scallops to stay round after the renderer's smoothing.
+const MORPH_POINTS: usize = 144;
 
-/// A triangle wave in -1..1 that peaks at 0, for straight-sided bursts.
-fn tri(x: f32) -> f32 {
-    2.0 * (2.0 * (x / TAU).rem_euclid(1.0) - 1.0).abs() - 1.0
-}
-
-/// The visualizer's expressive shapes in play order, asked for as "morph0", "morph1", ... (72 points each).
-const MORPHS: [&str; 14] = [
-    "morph-cookie4", "morph-sunny", "morph-clover4", "morph-pentagon", "morph-cookie9", "morph-burst", "morph-flower",
-    "morph-triangle", "morph-cookie6", "morph-clover8", "morph-gem", "morph-softburst", "morph-oval", "morph-cookie12",
+/// The visualizer's Material 3 expressive shapes in play order, asked for as "morph0", "morph1", ...
+const MORPHS: [&str; 16] = [
+    "cookie4", "sunny", "clover4", "pentagon", "cookie9", "burst", "flower", "triangle", "cookie6", "clover8", "gem",
+    "softburst", "verysunny", "cookie12", "square", "boom",
 ];
 
+/// A closed outline with every corner replaced by a circular arc of radius `round` (in unit-radius terms), clamped so
+/// neighbouring arcs never overlap. Concave corners round the same way, which gives cookies their soft valleys.
+fn round_corners(corners: &[(f32, f32, f32)]) -> Vec<(f32, f32)> {
+    let n = corners.len();
+    let mut out = Vec::with_capacity(n * 17);
+    for i in 0..n {
+        let (px, py, _) = corners[(i + n - 1) % n];
+        let (vx, vy, round) = corners[i];
+        let (nx, ny, _) = corners[(i + 1) % n];
+        let (ax, ay, bx, by) = (px - vx, py - vy, nx - vx, ny - vy);
+        let (la, lb) = (ax.hypot(ay), bx.hypot(by));
+        let (u1, u2) = ((ax / la, ay / la), (bx / lb, by / lb));
+        let turn = (u1.0 * u2.0 + u1.1 * u2.1).clamp(-1.0, 1.0).acos();
+        if round <= 0.0 || turn > std::f32::consts::PI - 1e-4 {
+            out.push((vx, vy));
+            continue;
+        }
+        let cut = (round / (turn / 2.0).tan()).min(0.5 * la.min(lb));
+        let radius = cut * (turn / 2.0).tan();
+        let (bisx, bisy) = (u1.0 + u2.0, u1.1 + u2.1);
+        let lbis = bisx.hypot(bisy);
+        let reach = radius / (turn / 2.0).sin();
+        let (cx, cy) = (vx + bisx / lbis * reach, vy + bisy / lbis * reach);
+        let start = (vy + u1.1 * cut - cy).atan2(vx + u1.0 * cut - cx);
+        let end = (vy + u2.1 * cut - cy).atan2(vx + u2.0 * cut - cx);
+        let sweep = (end - start + std::f32::consts::PI).rem_euclid(TAU) - std::f32::consts::PI;
+        out.extend((0..=16).map(|k| {
+            let t = start + sweep * k as f32 / 16.0;
+            (cx + radius * t.cos(), cy + radius * t.sin())
+        }));
+    }
+    out
+}
+
+/// A star with `points` tips on the unit circle and valleys at `inner`, rounded by `tip` and `valley`; tip up.
+fn star(points: usize, inner: f32, tip: f32, valley: f32) -> Vec<(f32, f32)> {
+    let corners: Vec<_> = (0..points * 2)
+        .map(|i| {
+            let a = -TAU / 4.0 + i as f32 * TAU / (points * 2) as f32;
+            let (r, round) = if i % 2 == 0 { (1.0, tip) } else { (inner, valley) };
+            (a.cos() * r, a.sin() * r, round)
+        })
+        .collect();
+    round_corners(&corners)
+}
+
+/// A regular polygon with rounded corners, the first corner at `start`.
+fn regular(sides: usize, round: f32, start: f32) -> Vec<(f32, f32)> {
+    let corners: Vec<_> = (0..sides).map(|i| {
+        let a = start + i as f32 * TAU / sides as f32;
+        (a.cos(), a.sin(), round)
+    }).collect();
+    round_corners(&corners)
+}
+
+/// The radius along each of `MORPH_POINTS` rays from the centre to the outline's far edge.
+fn rays(outline: &[(f32, f32)]) -> Vec<f32> {
+    (0..MORPH_POINTS)
+        .map(|i| {
+            let (dx, dy) = ((i as f32 / MORPH_POINTS as f32 * TAU).cos(), (i as f32 / MORPH_POINTS as f32 * TAU).sin());
+            (0..outline.len())
+                .filter_map(|j| {
+                    let ((ax, ay), (bx, by)) = (outline[j], outline[(j + 1) % outline.len()]);
+                    let (ex, ey) = (bx - ax, by - ay);
+                    let den = dx * ey - dy * ex;
+                    if den.abs() < 1e-9 {
+                        return None;
+                    }
+                    let (t, u) = ((ax * ey - ay * ex) / den, (ax * dy - ay * dx) / den);
+                    (t > 0.0 && (-1e-5..=1.0 + 1e-5).contains(&u)).then_some(t)
+                })
+                .fold(0.0, f32::max)
+        })
+        .collect()
+}
+
+/// Round leaves as overlapping circles, the way Material's clovers and flower read, with the pinches softened.
+fn lobes(count: usize, leaf: f32) -> Vec<f32> {
+    let reach = 1.0 - leaf;
+    let raw: Vec<f32> = (0..MORPH_POINTS)
+        .map(|i| {
+            let a = i as f32 / MORPH_POINTS as f32 * TAU;
+            (0..count)
+                .map(|k| {
+                    let off = a - (-TAU / 4.0 + k as f32 * TAU / count as f32);
+                    let side = reach * off.sin();
+                    if side.abs() > leaf { 0.0 } else { reach * off.cos() + (leaf * leaf - side * side).sqrt() }
+                })
+                .fold(reach, f32::max)
+        })
+        .collect();
+    let n = raw.len();
+    (0..n).map(|i| (raw[(i + n - 2) % n] + 2.0 * raw[(i + n - 1) % n] + 3.0 * raw[i] + 2.0 * raw[(i + 1) % n] + raw[(i + 2) % n]) / 9.0).collect()
+}
+
+/// One expressive shape as `MORPH_POINTS` unit points, the first ray pointing right.
 fn morph(kind: &str) -> Vec<f32> {
-    let r: Box<dyn Fn(f32) -> f32> = match kind {
-        "morph-cookie4" => Box::new(|a| 0.84 + 0.16 * (a * 4.0).cos()),
-        "morph-cookie6" => Box::new(|a| 0.87 + 0.13 * (a * 6.0).cos()),
-        "morph-cookie9" => Box::new(|a| 0.9 + 0.1 * (a * 9.0).cos()),
-        "morph-cookie12" => Box::new(|a| 0.92 + 0.08 * (a * 12.0).cos()),
-        "morph-clover4" => Box::new(|a| 0.62 + 0.38 * (a * 2.0).cos().abs().sqrt()),
-        "morph-clover8" => Box::new(|a| 0.72 + 0.28 * (a * 4.0).cos().abs().powf(0.6)),
-        "morph-flower" => Box::new(|a| 0.76 + 0.24 * (0.5 + 0.5 * (a * 6.0).cos()).sqrt()),
-        "morph-sunny" => Box::new(|a| 0.88 + 0.12 * tri(a * 8.0)),
-        "morph-burst" => Box::new(|a| 0.8 + 0.2 * tri(a * 12.0)),
-        "morph-softburst" => Box::new(|a| 0.93 + 0.07 * (a * 10.0).cos()),
-        "morph-pentagon" => Box::new(rounded(5.0, 0.3)),
-        "morph-triangle" => Box::new(rounded(3.0, 0.45)),
-        "morph-gem" => Box::new(rounded(4.0, 0.25)),
-        "morph-oval" => Box::new(|a: f32| 1.0 / (a.cos().powi(2) + (a.sin() / 0.8).powi(2)).sqrt()),
+    let radii = match kind {
+        "cookie4" => rays(&star(4, 0.72, 0.34, 0.34)),
+        "cookie6" => rays(&star(6, 0.75, 0.3, 0.3)),
+        "cookie9" => rays(&star(9, 0.8, 0.22, 0.22)),
+        "cookie12" => rays(&star(12, 0.82, 0.15, 0.15)),
+        "sunny" => rays(&star(8, 0.8, 0.12, 0.12)),
+        "verysunny" => rays(&star(8, 0.62, 0.1, 0.1)),
+        "burst" => rays(&star(12, 0.72, 0.05, 0.05)),
+        "softburst" => rays(&star(10, 0.74, 0.14, 0.14)),
+        "boom" => rays(&star(15, 0.48, 0.06, 0.06)),
+        "pentagon" => rays(&regular(5, 0.28, -TAU / 4.0)),
+        "triangle" => rays(&regular(3, 0.32, -TAU / 4.0)),
+        "gem" => rays(&regular(6, 0.3, 0.0)),
+        "square" => rays(&regular(4, 0.38, TAU / 8.0)),
+        "clover4" => lobes(4, 0.5),
+        "clover8" => lobes(8, 0.3),
+        "flower" => lobes(8, 0.24),
         _ => return Vec::new(),
     };
-    polygon(72, r)
+    // Scaled so every shape's tips touch the unit ring.
+    let peak = radii.iter().copied().fold(0.0, f32::max);
+    radii.iter().enumerate().flat_map(|(i, r)| {
+        let a = i as f32 / MORPH_POINTS as f32 * TAU;
+        [a.cos() * r / peak, a.sin() * r / peak]
+    }).collect()
 }
 
 fn heart(closed_fill: bool) -> Vec<f32> {
@@ -241,12 +333,12 @@ mod tests {
     }
 
     #[test]
-    fn every_morph_has_72_points_on_the_unit_ring() {
+    fn every_morph_is_a_star_shaped_outline_touching_the_unit_ring() {
         assert!(geometry(&format!("morph{}", MORPHS.len())).is_empty());
         for (i, name) in MORPHS.iter().enumerate() {
             let radii: Vec<f32> = geometry(&format!("morph{i}")).as_chunks::<2>().0.iter().map(|[x, y]| x.hypot(*y)).collect();
-            assert_eq!(radii.len(), 72, "{name}");
-            assert!(radii.iter().all(|r| (0.55..=1.001).contains(r)), "{name}: radius out of range");
+            assert_eq!(radii.len(), MORPH_POINTS, "{name}");
+            assert!(radii.iter().all(|r| (0.4..=1.001).contains(r)), "{name}: radius out of range");
             assert!(radii.iter().any(|r| *r > 0.99), "{name}: never reaches the rim");
         }
     }

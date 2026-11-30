@@ -17,7 +17,7 @@ final class GpuFx {
 
     private static final java.util.Set<String> FAILED = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
 
-    /** A shader's AGSL source, by name (field, ambient, ring, grain, wavy_progress, halo, frost, spectrum, tides): the .agsl files live with the Rust library. */
+    /** A shader's AGSL source, by name (field, ambient, ring, grain, wavy_progress, halo, frost, spectrum, tides, shapes): the .agsl files live with the Rust library. */
     static String source(String name) { return nativeShader(name); }
 
     /** Compiles an AGSL RuntimeShader by name, returning null (and remembering the failure) so callers fall back cleanly. */
