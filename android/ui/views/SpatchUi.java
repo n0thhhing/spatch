@@ -99,6 +99,8 @@ public final class SpatchUi extends FrameLayout {
     static native void nativeRing(int perSide, int response, float[] out);
     /** The Scope style's 36 waveform points, 0..1 with 0.5 for silence. */
     static native void nativeScope(float[] out);
+    /** The shape the Shapes style should show now, below `count`; Rust picks it from the music. */
+    static native int nativeShape(boolean live, int songKey, long nowMs, float dtMs, int count);
     static native String[] nativeSpotifySettings();
     static native String nativeSetSpotifySetting(String key, int value);
     static native String nativeTransfer(String id);

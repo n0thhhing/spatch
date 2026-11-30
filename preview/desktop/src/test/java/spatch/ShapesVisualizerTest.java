@@ -58,19 +58,6 @@ public class ShapesVisualizerTest {
         activity.finish();
     }
 
-    @Test public void eachSongIsJudgedAgainstItself() {
-        // Same loudness as the song so far, same balance: the in-between family.
-        assertEquals(3, ArtworkViews.shapeMood(.3f, .3f, .3f, .3f, .3f, .3f));
-        // A breakdown, well under the song's own level, even in a loud song.
-        assertEquals(0, ArtworkViews.shapeMood(.4f, .7f, .4f, .7f, .4f, .7f));
-        // A drop that leans on the low end.
-        assertEquals(1, ArtworkViews.shapeMood(.45f, .3f, .7f, .3f, .3f, .3f));
-        // A bright chorus: the top rises against the rest.
-        assertEquals(2, ArtworkViews.shapeMood(.35f, .3f, .3f, .3f, .55f, .3f));
-        // A quiet song isn't stuck on calm: only quieter than itself counts.
-        assertEquals(3, ArtworkViews.shapeMood(.08f, .08f, .08f, .08f, .08f, .08f));
-    }
-
     private static void save(Bitmap bitmap, String name) throws Exception {
         File file = new File("build/reports/preview/" + name + ".png");
         file.getParentFile().mkdirs();

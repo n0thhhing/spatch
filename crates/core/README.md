@@ -34,7 +34,7 @@ shapes (cookies, clovers, bursts, a flower, rounded polygons) chosen by the musi
 round lobes for bass-heavy ones, points for bright ones and polygons in between. Each song is judged against itself
 (the last second against the last eight), so drops, breakdowns and bright choruses switch the family whatever the
 song's loudness; within a family the shape moves on every eight kicks. Changes land on a kick; when the music can't be
-read, each song keeps one shape. The outline around it keeps its form and breathes with the bass. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
+read, each song keeps one shape. The choice is made in Rust (`spectrum::ShapePicker`); Android only animates it. The outline around it keeps its form and breathes with the bass. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
 outer glow; otherwise the cover is clipped to the same outline. The play button and empty-state badges use the same
 cookie shapes.
 
