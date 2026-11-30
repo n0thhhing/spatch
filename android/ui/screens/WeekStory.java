@@ -34,13 +34,15 @@ final class WeekStory extends FrameLayout {
     private long cardAt, heldAt;
     private int index = -1;
     private long downAt;
+    /** With a screen reader on, the cards wait to be moved on, so nothing is cut off mid-sentence. */
+    private final boolean reading;
     /**
      * Times each card from the uptime clock rather than an animator, so the story still advances at its own pace when
      * the system's animation scale is turned down or off.
      */
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (closed || heldAt != 0) return;
+            if (closed || heldAt != 0 || reading) return;
             float fill = (SystemClock.uptimeMillis() - cardAt) / (float) CARD_MS;
             segments.fill = Math.min(1f, fill);
             segments.invalidate();
@@ -68,8 +70,13 @@ final class WeekStory extends FrameLayout {
     private WeekStory(SpatchUi ui, String[] s) {
         super(ui.activity);
         this.ui = ui;
+        android.view.accessibility.AccessibilityManager access = (android.view.accessibility.AccessibilityManager) ui.activity.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE);
+        reading = access != null && access.isTouchExplorationEnabled();
         setElevation(ui.dp(24));
         setClickable(true);
+        // Touch is handled in onTouchEvent; this click is what a screen reader's double tap sends.
+        setOnClickListener(v -> show(index + 1, 1));
+        setContentDescription("Your week. Double tap for the next card");
         backdrop = new Backdrop();
         addView(backdrop, new LayoutParams(-1, -1));
         stage = new FrameLayout(ui.activity);
@@ -277,6 +284,7 @@ final class WeekStory extends FrameLayout {
             card.animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(SpatchUi.EMPHASIZED).start();
         }
         countUp(card);
+        card.announceForAccessibility(texts(card));
         backdrop.morphTo(index);
         segments.at = index;
         segments.fill = 0f;
@@ -285,6 +293,14 @@ final class WeekStory extends FrameLayout {
         cardAt = SystemClock.uptimeMillis();
         heldAt = 0;
         postOnAnimation(tick);
+    }
+
+    private static String texts(View v) {
+        // A number still counting up is read as the value it is heading for.
+        if (v instanceof TextView) return (v.getTag() instanceof Integer ? v.getTag().toString() : ((TextView) v).getText()) + " ";
+        StringBuilder all = new StringBuilder();
+        if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) all.append(texts(((android.view.ViewGroup) v).getChildAt(i)));
+        return all.toString();
     }
 
     /** Big numbers count up to their value as their card arrives. */
