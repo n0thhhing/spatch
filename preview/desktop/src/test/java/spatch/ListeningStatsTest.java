@@ -56,8 +56,10 @@ public class ListeningStatsTest {
         // Robolectric runs frame callbacks back to back while idling, which would race through the timed cards, so
         // the checks below come straight after each step.
         ui.prefs.edit().putBoolean("reduce_motion", true).apply();
+        int pageAccess = ui.getChildAt(0).getImportantForAccessibility();
         text(ui, "Play your week").performClick();
         View story = ui.getChildAt(ui.getChildCount() - 1);
+        assertEquals("Screen readers stay inside the story", View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, ui.getChildAt(0).getImportantForAccessibility());
         assertEquals("The story opens over everything", "WeekStory", story.getClass().getSimpleName());
         assertNotNull(text(story, "Your week,"));
         // A quick tap on the right moves on.
@@ -78,6 +80,7 @@ public class ListeningStatsTest {
         Reflect.call(ui, "back", new Class<?>[0]);
         ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
         assertNull("Back closes it", story.getParent());
+        assertEquals("and gives screen readers the page back", pageAccess, ui.getChildAt(0).getImportantForAccessibility());
         activity.finish();
     }
 

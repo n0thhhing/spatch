@@ -27,6 +27,8 @@ final class WeekStory extends FrameLayout {
     private static final long CARD_MS = 5200;
     private final SpatchUi ui;
     private final List<View> cards = new ArrayList<>();
+    private final java.util.Map<View, Integer> hidden = new java.util.HashMap<>();
+    private final Runnable closer = this::close;
     private final FrameLayout stage;
     private final Backdrop backdrop;
     private final Segments segments;
@@ -56,8 +58,15 @@ final class WeekStory extends FrameLayout {
     static void open(SpatchUi ui, String[] stats) {
         WeekStory story = new WeekStory(ui, stats);
         if (story.cards.isEmpty()) return;
+        if (ui.sheetClose != null) ui.sheetClose.run();
+        // Everything under the story is hidden from screen readers while it is open.
+        for (int i = 0; i < ui.getChildCount(); i++) {
+            View under = ui.getChildAt(i);
+            story.hidden.put(under, under.getImportantForAccessibility());
+            under.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        }
         ui.addView(story, new FrameLayout.LayoutParams(-1, -1));
-        ui.sheetClose = story::close;
+        ui.sheetClose = story.closer;
         story.show(0, 1);
         if (ui.motion()) {
             story.setAlpha(0f);
@@ -74,9 +83,9 @@ final class WeekStory extends FrameLayout {
         reading = access != null && access.isTouchExplorationEnabled();
         setElevation(ui.dp(24));
         setClickable(true);
-        // Touch is handled in onTouchEvent; this click is what a screen reader's double tap sends.
+        // Touch is handled in onTouchEvent; this click is what a screen reader's double tap sends. With no label of
+        // its own, the reader speaks the card's text as it focuses the story.
         setOnClickListener(v -> show(index + 1, 1));
-        setContentDescription("Your week. Double tap for the next card");
         backdrop = new Backdrop();
         addView(backdrop, new LayoutParams(-1, -1));
         stage = new FrameLayout(ui.activity);
@@ -320,6 +329,7 @@ final class WeekStory extends FrameLayout {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (closed) return false;
         int a = e.getActionMasked();
         long now = SystemClock.uptimeMillis();
         if (a == MotionEvent.ACTION_DOWN) {
@@ -339,12 +349,25 @@ final class WeekStory extends FrameLayout {
 
     void close() {
         if (closed) return;
-        closed = true;
-        removeCallbacks(tick);
-        if (ui.sheetClose != null) ui.sheetClose = null;
-        backdrop.stop();
+        stop();
         if (ui.motion()) animate().alpha(0f).scaleX(.94f).scaleY(.94f).setDuration(220).withEndAction(() -> ui.removeView(this)).start();
         else ui.removeView(this);
+    }
+
+    /** Stops the clock and hands Back and screen readers back to what is underneath. */
+    private void stop() {
+        closed = true;
+        removeCallbacks(tick);
+        backdrop.stop();
+        if (ui.sheetClose == closer) ui.sheetClose = null;
+        for (java.util.Map.Entry<View, Integer> e : hidden.entrySet()) e.getKey().setImportantForAccessibility(e.getValue());
+        hidden.clear();
+    }
+
+    /** A rebuild of the whole screen can remove the story without closing it. */
+    @Override protected void onDetachedFromWindow() {
+        stop();
+        super.onDetachedFromWindow();
     }
 
     /** Thin bars across the top, one per card: past ones full, the current one filling. */
