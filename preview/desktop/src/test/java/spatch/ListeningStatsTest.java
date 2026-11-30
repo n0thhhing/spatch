@@ -64,6 +64,10 @@ public class ListeningStatsTest {
         android.view.MotionEvent lift = android.view.MotionEvent.obtain(down, down + 60, android.view.MotionEvent.ACTION_UP, story.getWidth() * .8f, story.getHeight() / 2f, 0);
         story.dispatchTouchEvent(lift);
         assertNotNull("A tap moves on to the minutes", text(story, "You listened for"));
+        assertTrue(story.performAccessibilityAction(0x7f5a0102, null));
+        assertNotNull("A screen reader can go back a card", text(story, "Your week,"));
+        assertTrue(story.performAccessibilityAction(0x7f5a0103, null));
+        assertNotNull(text(story, "You listened for"));
         story.measure(View.MeasureSpec.makeMeasureSpec(ui.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ui.getHeight(), View.MeasureSpec.EXACTLY));
         story.layout(0, 0, ui.getWidth(), ui.getHeight());
         shot.eraseColor(0);

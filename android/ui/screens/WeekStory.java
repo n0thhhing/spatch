@@ -84,8 +84,21 @@ final class WeekStory extends FrameLayout {
         setElevation(ui.dp(24));
         setClickable(true);
         // Touch is handled in onTouchEvent; this click is what a screen reader's double tap sends. With no label of
-        // its own, the reader speaks the card's text as it focuses the story.
+        // its own, the reader speaks the card's text as it focuses the story; its actions menu also goes back.
         setOnClickListener(v -> show(index + 1, 1));
+        setAccessibilityDelegate(new AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                if (index > 0) info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(ACTION_PREVIOUS, "Previous card"));
+                info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(ACTION_NEXT, index < cards.size() - 1 ? "Next card" : "Close"));
+            }
+
+            @Override public boolean performAccessibilityAction(View host, int action, android.os.Bundle args) {
+                if (action == ACTION_PREVIOUS) { show(index - 1, -1); return true; }
+                if (action == ACTION_NEXT) { show(index + 1, 1); return true; }
+                return super.performAccessibilityAction(host, action, args);
+            }
+        });
         backdrop = new Backdrop();
         addView(backdrop, new LayoutParams(-1, -1));
         stage = new FrameLayout(ui.activity);
@@ -108,18 +121,18 @@ final class WeekStory extends FrameLayout {
 
     private void build(String[] s) {
         if (s == null || s.length < 6 || "0".equals(s[3])) return;
-        int minutes = Integer.parseInt(s[0]), plays = Integer.parseInt(s[1]), streak = Integer.parseInt(s[2]);
+        int minutes = PlaylistScreen.parseInt(s[0]), plays = PlaylistScreen.parseInt(s[1]), streak = PlaylistScreen.parseInt(s[2]);
         weekMinutes = minutes;
         cards.add(card("Your week,", "in music", "Tap to step through it", null));
         if (plays > 0) {
             TextView big = bigNumber(minutes);
             cards.add(card("You listened for", null, (minutes == 1 ? "minute" : "minutes") + " across " + plays + (plays == 1 ? " play" : " plays"), big));
         }
-        int at = 4, songs = Integer.parseInt(s[at++]);
+        int at = 4, songs = Math.max(0, Math.min(PlaylistScreen.parseInt(s[at++]), (s.length - at) / 5));
         if (songs > 0) {
             String uri = s[at], title = s[at + 1], artist = s[at + 2], image = s[at + 3];
             songTitle = title; songArtist = artist; songImage = image;
-            int count = Integer.parseInt(s[at + 4]);
+            int count = PlaylistScreen.parseInt(s[at + 4]);
             Art cover = ui.artwork.new Art(Art.ROUNDED, false);
             cover.letter = SpatchUi.initial(title);
             cover.bind(image);
@@ -137,9 +150,9 @@ final class WeekStory extends FrameLayout {
             cards.add(card("Your song on repeat", null, null, box));
         }
         at += songs * 5;
-        int artists = at < s.length ? Integer.parseInt(s[at++]) : 0;
+        int artists = at < s.length ? Math.max(0, Math.min(PlaylistScreen.parseInt(s[at++]), (s.length - at) / 2)) : 0;
         if (artists > 0) {
-            int count = Integer.parseInt(s[at + 1]);
+            int count = PlaylistScreen.parseInt(s[at + 1]);
             topArtist = s[at];
             TextView name = fitted(words(s[at], 52, true), s[at], 24, 52);
             cards.add(card("Your top artist", null, count + (count == 1 ? " play" : " plays") + " in the last four weeks", name));
@@ -147,7 +160,7 @@ final class WeekStory extends FrameLayout {
         at += artists * 2;
         if (at + 24 <= s.length) {
             int peak = 0;
-            for (int h = 1; h < 24; h++) if (Integer.parseInt(s[at + h]) > Integer.parseInt(s[at + peak])) peak = h;
+            for (int h = 1; h < 24; h++) if (PlaylistScreen.parseInt(s[at + h]) > PlaylistScreen.parseInt(s[at + peak])) peak = h;
             String kind = listener(peak);
             String when = peak == 0 ? "midnight" : peak == 12 ? "noon" : (peak % 12) + (peak < 12 ? " AM" : " PM");
             cards.add(card("You're", kind, "Most of your listening lands around " + when, null));
@@ -277,7 +290,7 @@ final class WeekStory extends FrameLayout {
         return v;
     }
 
-    private static final int R_FILL = 0x7f5a0101;
+    private static final int R_FILL = 0x7f5a0101, ACTION_PREVIOUS = 0x7f5a0102, ACTION_NEXT = 0x7f5a0103;
 
     private TextView bigNumber(int to) {
         TextView v = words("0", 128, true);
@@ -353,6 +366,7 @@ final class WeekStory extends FrameLayout {
             count.setDuration(Math.min(1400, 600 + to * 3L));
             count.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
             count.addUpdateListener(a -> number.setText(String.valueOf(a.getAnimatedValue())));
+            ProfileScreen.stopWhenGone(number, count);
             count.start();
         } else if (view instanceof android.view.ViewGroup) {
             for (int i = 0; i < ((android.view.ViewGroup) view).getChildCount(); i++) countUp(((android.view.ViewGroup) view).getChildAt(i));
