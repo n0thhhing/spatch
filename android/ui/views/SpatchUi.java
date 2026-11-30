@@ -95,7 +95,8 @@ public final class SpatchUi extends FrameLayout {
     static native void nativeRemember(String key, byte[] packed);
     static native int[] nativePalette2(int seed, boolean hasSeed, int seed2, boolean hasSeed2, boolean dark);
     private static native int[] nativeSeedPair(int[] pixels);
-    static native void nativeRing(int perSide, float[] out);
+    /** One side of the ring from the latest bands; `lively` picks the Lively response over the plain one. */
+    static native void nativeRing(int perSide, boolean lively, float[] out);
     static native String[] nativeSpotifySettings();
     static native String nativeSetSpotifySetting(String key, int value);
     static native String nativeTransfer(String id);

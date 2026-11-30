@@ -7,7 +7,6 @@ use jni::sys::{JNI_FALSE, jboolean, jfloat, jlong};
 #[cfg(not(feature = "preview"))]
 use jni::sys::JNI_TRUE;
 use std::f32::consts::PI;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 #[cfg(not(feature = "preview"))]
 use std::sync::Mutex;
@@ -87,11 +86,12 @@ impl PcmRing {
         self.seq.load(Ordering::Acquire)
     }
 
-    pub fn snapshot(&self, out: &mut [f32; FFT_N]) -> (u64, i32) {
+    /// The latest `out.len()` samples (at most `RING_N`), oldest first.
+    pub fn snapshot(&self, out: &mut [f32]) -> (u64, i32) {
         let seq = self.seq.load(Ordering::Acquire);
         let wp = self.write_pos.load(Ordering::Acquire);
         let rate = self.sample_rate.load(Ordering::Relaxed);
-        let start = (wp + RING_N - FFT_N) & (RING_N - 1);
+        let start = (wp + RING_N - out.len().min(RING_N)) & (RING_N - 1);
         for (i, slot) in out.iter_mut().enumerate() {
             *slot = f32::from_bits(self.samples[(start + i) & (RING_N - 1)].load(Ordering::Relaxed));
         }
@@ -99,41 +99,16 @@ impl PcmRing {
     }
 }
 
-struct FftTables {
-    hann: [f32; FFT_N],
-    cos: [f32; FFT_N / 2],
-    sin: [f32; FFT_N / 2],
-}
-
-fn fft_tables() -> &'static FftTables {
-    static TABLES: OnceLock<FftTables> = OnceLock::new();
-    TABLES.get_or_init(|| {
-        let mut hann = [0.0f32; FFT_N];
-        let mut cos = [0.0f32; FFT_N / 2];
-        let mut sin = [0.0f32; FFT_N / 2];
-        for (i, w) in hann.iter_mut().enumerate() {
-            *w = 0.5 - 0.5 * (2.0 * PI * i as f32 / FFT_N as f32).cos();
-        }
-        for i in 0..FFT_N / 2 {
-            let a = 2.0 * PI * i as f32 / FFT_N as f32;
-            cos[i] = a.cos();
-            sin[i] = -a.sin();
-        }
-        FftTables { hann, cos, sin }
-    })
-}
-
-/// Converts `FFT_N` mono samples into Android's `Visualizer.getFft` byte layout.
-pub fn fft_bytes(samples: &[f32; FFT_N]) -> [i8; FFT_N] {
-    let tables = fft_tables();
-    let mut re = [0.0f32; FFT_N];
-    let mut im = [0.0f32; FFT_N];
-    for i in 0..FFT_N {
-        re[i] = samples[i] * tables.hann[i];
-    }
+/// Power per bin (0..n/2, bin 0 left at 0) of a Hann-windowed FFT of `samples` (a power of two long), at full
+/// precision but scaled like Android's Visualizer bytes, so the analyzer reads either alike.
+pub fn power_spectrum(samples: &[f32]) -> Vec<f32> {
+    let n = samples.len();
+    debug_assert!(n.is_power_of_two() && n >= 4);
+    let mut re: Vec<f32> = samples.iter().enumerate().map(|(i, &v)| v * (0.5 - 0.5 * (2.0 * PI * i as f32 / n as f32).cos())).collect();
+    let mut im = vec![0.0f32; n];
     let mut j = 0usize;
-    for i in 1..FFT_N {
-        let mut bit = FFT_N >> 1;
+    for i in 1..n {
+        let mut bit = n >> 1;
         while (j & bit) != 0 {
             j ^= bit;
             bit >>= 1;
@@ -145,15 +120,13 @@ pub fn fft_bytes(samples: &[f32; FFT_N]) -> [i8; FFT_N] {
         }
     }
     let mut len = 2usize;
-    while len <= FFT_N {
-        let step = FFT_N / len;
+    while len <= n {
         let half = len / 2;
-        for start in (0..FFT_N).step_by(len) {
-            for k in 0..half {
-                let wr = tables.cos[k * step];
-                let wi = tables.sin[k * step];
-                let a = start + k;
-                let b = a + half;
+        for k in 0..half {
+            let angle = -2.0 * PI * k as f32 / len as f32;
+            let (wr, wi) = (angle.cos(), angle.sin());
+            for start in (0..n).step_by(len) {
+                let (a, b) = (start + k, start + k + half);
                 let tr = re[b] * wr - im[b] * wi;
                 let ti = re[b] * wi + im[b] * wr;
                 re[b] = re[a] - tr;
@@ -164,17 +137,13 @@ pub fn fft_bytes(samples: &[f32; FFT_N]) -> [i8; FFT_N] {
         }
         len <<= 1;
     }
-    let scale = 127.0 * 4.0 / FFT_N as f32;
-    let clamp = |v: f32| (v * scale).round().clamp(-127.0, 127.0) as i8;
-    let mut out = [0i8; FFT_N];
-    out[0] = clamp(re[0]);
-    out[1] = clamp(re[FFT_N / 2]);
-    for b in 1..FFT_N / 2 {
-        out[2 * b] = clamp(re[b]);
-        out[2 * b + 1] = clamp(im[b]);
-    }
-    out
+    // Android's bytes are amplitude x 127 x 4 / n, read back over 128.
+    let scale = 4.0 / n as f32 * 127.0 / 128.0;
+    (0..n / 2).map(|k| if k == 0 { 0.0 } else { (re[k] * scale).powi(2) + (im[k] * scale).powi(2) }).collect()
 }
+
+/// The low end's longer capture: four times the main one, so bass notes a few hertz apart land in different bands.
+pub const LOW_N: usize = 4096;
 
 #[cfg(not(feature = "preview"))]
 static RING: PcmRing = PcmRing::new();
@@ -214,7 +183,7 @@ pub extern "system" fn Java_spatch_Audio_nativeSampleDirect(
         if !DIRECT_ENABLED.load(Ordering::Relaxed) {
             return JNI_FALSE;
         }
-        let mut samples = [0.0f32; FFT_N];
+        let mut samples = [0.0f32; LOW_N];
         let (seq, rate) = RING.snapshot(&mut samples);
         if seq == 0 {
             return JNI_FALSE;
@@ -228,8 +197,14 @@ pub extern "system" fn Java_spatch_Audio_nativeSampleDirect(
                 return JNI_FALSE;
             }
         }
-        let fft = fft_bytes(&samples);
-        let values = crate::spectrum::analyse_into(&fft, rate.max(8_000) as f32, dt_ms, now_ms);
+        // Full precision, unlike the Visualizer's bytes, and a longer window for the bass.
+        let spectrum = crate::spectrum::Spectrum {
+            power: power_spectrum(&samples[LOW_N - FFT_N..]),
+            len: FFT_N,
+            low: Some((power_spectrum(&samples), LOW_N)),
+            rate_hz: rate.max(8_000) as f32,
+        };
+        let values = crate::spectrum::analyse_into(&spectrum, dt_ms, now_ms);
         if env.set_float_array_region(&out, 0, &values).is_err() {
             return JNI_FALSE;
         }
@@ -718,11 +693,12 @@ mod tests {
         for (i, s) in samples.iter_mut().enumerate() {
             *s = (2.0 * PI * hz * i as f32 / rate).sin();
         }
-        let fft = fft_bytes(&samples);
+        let power = power_spectrum(&samples);
         let target_bin = (hz * FFT_N as f32 / rate).round() as usize;
-        let mag = |b: usize| (fft[2 * b] as i32).pow(2) + (fft[2 * b + 1] as i32).pow(2);
-        let peak_bin = (1..FFT_N / 2).max_by_key(|&b| mag(b)).unwrap();
+        let peak_bin = (1..FFT_N / 2).max_by(|&a, &b| power[a].total_cmp(&power[b])).unwrap();
         assert!((peak_bin as isize - target_bin as isize).abs() <= 1, "peak {peak_bin} vs {target_bin}");
-        assert!(mag(peak_bin) > 10_000);
+        // A full-scale sine's peak bin sits near 1 on the Visualizer's scale, and quiet bins keep detail bytes lose.
+        assert!(power[peak_bin] > 0.5, "{}", power[peak_bin]);
+        assert!(power.iter().any(|&p| p > 0.0 && p < 1.0 / (128.0 * 128.0)), "detail below one byte step survives");
     }
 }

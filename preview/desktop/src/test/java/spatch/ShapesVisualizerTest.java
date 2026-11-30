@@ -71,16 +71,6 @@ public class ShapesVisualizerTest {
         assertEquals(3, ArtworkViews.shapeMood(.08f, .08f, .08f, .08f, .08f, .08f));
     }
 
-    @Test public void livelyBarsLeanOnChange() {
-        // A band holding steady at its own peak settles well below a band that just jumped.
-        float steady = ArtworkViews.lively(.6f, .6f, .6f), hit = ArtworkViews.lively(.6f, .2f, .6f);
-        assertTrue(steady + " < " + hit, hit > steady + .5f);
-        // A quiet band (the treble, say) gets its full height when it peaks for itself.
-        assertTrue(ArtworkViews.lively(.15f, .05f, .15f) > .9f);
-        // Quiet moments sink: half its peak shows at a quarter or less.
-        assertTrue(ArtworkViews.lively(.3f, .3f, .6f) <= .25f);
-    }
-
     private static void save(Bitmap bitmap, String name) throws Exception {
         File file = new File("build/reports/preview/" + name + ".png");
         file.getParentFile().mkdirs();

@@ -614,16 +614,6 @@ final class ArtworkViews {
     private static final float[] ENERGY_GAIN = {.85f, 1.12f, 1f}, ENERGY_CURVE = {1.35f, 1.1f, 1f},
         ENERGY_RISE = {.05f, .016f, .008f}, ENERGY_FALL = {.12f, .045f, .028f};
 
-    /**
-     * Lively's take on one band: its level against its own recent peak (squared, so quiet moments sink and peaks
-     * stand out), plus how far it has just jumped above its short average. A steady band settles low; a new hit, a
-     * swell or a band waking up leaps.
-     */
-    static float lively(float level, float average, float peak) {
-        float scale = Math.max(.08f, peak);
-        float norm = Math.min(1f, level / scale), jump = Math.max(0f, level - average) / scale;
-        return .45f * norm * norm + 1.3f * jump;
-    }
 
     final class Disc extends View {
         String url = "";
@@ -646,8 +636,6 @@ final class ArtworkViews {
         private long fadeAt, lastFrame;
         private float bassBreath;
         private final float[] level = new float[36], ringTargets = new float[36];
-        /** Lively's memory of each band: its short average and its slowly falling peak. */
-        private final float[] bandAvg = new float[36], bandPeak = new float[36];
         /** The Shapes style's Material outlines from Rust ("morph0", "morph1", ...), as the radius of each of 144 evenly spaced rays. */
         private final float[][] morphs;
         /** The outline this frame, between two shapes: its radii, their smallest, its size and turn (radians). */
@@ -972,9 +960,10 @@ final class ArtworkViews {
             float t = now / 1000f;
             int half = bars / 2;
             // The bands spread over each side's bars, bass-weighted (Rust: spectrum::bass_expanded).
-            if (live) SpatchUi.nativeRing(half, ringTargets);
-            boolean settling = bassBreath > 0f;
             int energy = Math.max(0, Math.min(2, ui.prefs.getInt("viz_energy", 1)));
+            // Lively reads Rust's Lively bands, which judge each band against itself so the pattern moves.
+            if (live) SpatchUi.nativeRing(half, energy == 2, ringTargets);
+            boolean settling = bassBreath > 0f;
             for (int i = 0; i < half; i++) {
                 float v;
                 if (live) {
@@ -984,15 +973,6 @@ final class ArtworkViews {
                     float swell = Math.max(0f, (float) Math.sin(t * 4.4f)) * (1f - i / (float) half) * .3f;
                     v = .25f + .18f * (float) Math.sin(t * 2.6f + i * .5f) + .12f * (float) Math.sin(t * 1.5f - i * .27f) + swell;
                 } else v = 0f;
-                // Lively judges each band against itself and leans on what changes, so the pattern dances instead of
-                // only growing; each kick also punches the bass bars.
-                if (energy == 2 && live) {
-                    float raw = v;
-                    v = lively(raw, bandAvg[i], bandPeak[i]);
-                    bandAvg[i] += (raw - bandAvg[i]) * (1f - (float) Math.exp(-dt / .35f));
-                    bandPeak[i] = Math.max(raw, bandPeak[i] * (float) Math.exp(-dt / 2.5f));
-                    if (i < 6) v += .3f * Audio.kick * (1f - i / 6f);
-                }
                 float shown = Math.max(0f, Math.min(1f, .02f + ENERGY_GAIN[energy] * (float) Math.pow(Math.max(0f, v), ENERGY_CURVE[energy])));
                 float tau = !run ? .16f : shown > level[i] ? ENERGY_RISE[energy] : ENERGY_FALL[energy];
                 if (!animate || Math.abs(shown - level[i]) < .001f) level[i] = shown;
