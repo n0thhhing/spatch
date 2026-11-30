@@ -21,8 +21,10 @@ int wrap(int i) {
 }
 // A Catmull-Rom curve through the four rays around the pixel's angle keeps the outline smooth between rays.
 float edge(float ang) {
+  // fract can round a hair below zero up to 1.0, so the ray index wraps like its neighbours do.
   float u = fract((ang - turn) / TAU) * 144.0;
-  int i = int(floor(u));
+  int raw = int(floor(u));
+  int i = wrap(raw);
   int i0 = wrap(i - 1), i2 = wrap(i + 1), i3 = wrap(i + 2);
   float r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
   for (int v = 0; v < 36; v++) {
@@ -31,7 +33,7 @@ float edge(float ang) {
     if (v == i2 / 4) r2 = ray(radii[v], i2 - v * 4);
     if (v == i3 / 4) r3 = ray(radii[v], i3 - v * 4);
   }
-  float t = u - float(i);
+  float t = u - float(raw);
   return size * (r1 + 0.5 * t * (r2 - r0 + t * (2.0 * r0 - 5.0 * r1 + 4.0 * r2 - r3 + t * (3.0 * (r1 - r2) + r3 - r0))));
 }
 half4 main(float2 p) {
@@ -48,7 +50,8 @@ half4 main(float2 p) {
   float body = clamp(0.5 - dist, 0.0, 1.0);
   // A thin band of accent light just inside the edge, brighter on a kick of bass.
   float rim = exp(min(dist, 0.0) / (glow * 0.6)) * (0.3 + 0.4 * bass) * body;
-  half3 lit = art.rgb + (tint - art.rgb * tint) * rim;
+  // The artwork is premultiplied, so the rim's light is too, or clear corners would glow.
+  half3 lit = art.rgb + (tint * art.a - art.rgb * tint) * rim;
   float halo = exp(-max(dist, 0.0) / glow) * (0.3 + 0.4 * bass) * (1.0 - body);
   return half4(lit * body + tint * halo, art.a * body + halo);
 }
