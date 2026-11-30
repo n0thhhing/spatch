@@ -845,6 +845,9 @@ final class PlayerScreen {
         queueScroll.setClipToPadding(false);
         queueScroll.setVerticalFadingEdgeEnabled(true); // rows melt into the top and bottom
         queueScroll.setFadingEdgeLength(ui.dp(56));
+        // The list sits in a frame that clips, reaching out to the screen's sides: a lifted row's shadow and tilt
+        // still have room sideways, but rows never draw over the header or the status bar above.
+        queueScroll.setPadding(ui.dp(18), 0, ui.dp(18), 0);
         LinearLayout tracks = ui.column();
         tracks.setClipChildren(false);
         tracks.setClipToPadding(false);
@@ -852,7 +855,11 @@ final class PlayerScreen {
         fillQueueList(tracks, queueFresh, true);
         queueScroll.addView(tracks, new ScrollView.LayoutParams(-1, -2));
         queueFresh = false;
-        body.addView(queueScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        FrameLayout frame = new FrameLayout(ui.activity);
+        frame.addView(queueScroll, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams frameAt = new LinearLayout.LayoutParams(-1, 0, 1);
+        frameAt.leftMargin = frameAt.rightMargin = -ui.dp(18);
+        body.addView(frame, frameAt);
         queuePanel.addView(body, new FrameLayout.LayoutParams(-1, -1));
         SpatchUi.keepScroll(queueScroll, offset);
     }
