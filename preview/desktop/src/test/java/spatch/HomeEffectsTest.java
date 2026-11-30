@@ -82,9 +82,12 @@ public class HomeEffectsTest {
         activity.getSharedPreferences("spatch_ui", 0).edit().putBoolean("library_az", true).apply();
         Reflect.call(ui, "go", new Class<?>[]{int.class}, (int) Reflect.get(SpatchUi.class, "LIBRARY"));
         Reflect.settle();
+        // The library fills in the background; touching the rail before its list has rows finds nothing to show.
+        for (int i = 0; i < 50 && (Reflect.get(ui, "libraryList") == null || ((android.widget.AbsListView) Reflect.get(ui, "libraryList")).getCount() == 0); i++) Reflect.settle();
         View rail = described(root, "Letter index");
         assertNotNull("A–Z sorting shows the letter rail", rail);
         android.widget.AbsListView list = (android.widget.AbsListView) Reflect.get(ui, "libraryList");
+        assertTrue("The library has rows to jump through", list.getCount() > 0);
         int[] at = new int[2];
         rail.getLocationOnScreen(at);
         float x = at[0] + rail.getWidth() / 2f, top = at[1] + rail.getPaddingTop(), step = (rail.getHeight() - rail.getPaddingTop() - rail.getPaddingBottom()) / 27f;
