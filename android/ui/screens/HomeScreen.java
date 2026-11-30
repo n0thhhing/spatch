@@ -257,7 +257,7 @@ final class HomeScreen {
         if (!ui.pref("home_recent", true)) hidden = true;
         else if (!recent.isEmpty()) any |= shelf(page, "Recently played", recent, null);
         if (ui.pref("home_repeat", true)) any |= shelf(page, "On repeat", onRepeat, () -> ui.goFromLink(SpatchUi.STATS));
-        if (ui.pref("home_now", true)) any |= shelf(page, "Around this time", aroundNow, null);
+        if (ui.pref("home_now", true)) any |= shelf(page, "Around " + ProfileScreen.hourName(hour), aroundNow, null);
         for (int c = 0; c < SpatchUi.SECTIONS.length; c++) {
             final int category = c;
             if (!ui.pref("home_shelf_" + c, true)) { hidden = true; continue; }

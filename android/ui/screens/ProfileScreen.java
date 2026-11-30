@@ -370,7 +370,7 @@ final class ProfileScreen {
         }
     }
 
-    private static String hourName(int hour) {
+    static String hourName(int hour) {
         return hour == 0 ? "midnight" : hour == 12 ? "noon" : (hour % 12) + (hour < 12 ? " AM" : " PM");
     }
 
