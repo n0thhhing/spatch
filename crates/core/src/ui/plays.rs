@@ -133,6 +133,12 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeRecordPlay(
     crate::cache::update(PLAYS, |log| crate::packed::encode(&append(parse(log), play)));
 }
 
+/// Forgets every play this account has logged on the phone.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativeClearPlays(_: JNIEnv, _: JClass) {
+    crate::cache::put(PLAYS, &crate::packed::encode(&[]));
+}
+
 /// The listening summary for the stats page, laid out as `summary` describes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativePlayStats(env: JNIEnv, _: JClass, now: jlong, offset: jlong) -> jbyteArray {

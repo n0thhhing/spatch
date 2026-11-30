@@ -411,7 +411,7 @@ final class LyricsView {
         nudge.addView(plus);
         header.addView(nudge, ui.lp(-2, -2));
         // Shares the line being sung (and the next); holding any line shares that one instead.
-        header.addView(ui.iconButton(ui.icon("share", () -> ui.ink), "Share lyrics", () -> {
+        if (ui.pref("lyrics_share", true)) header.addView(ui.iconButton(ui.icon("share", () -> ui.ink), "Share lyrics", () -> {
             Lyrics l = sharing;
             int at = l == null ? -1 : Math.max(0, sharingLine);
             while (l != null && at < l.words.length && l.words[at].trim().isEmpty()) at++;

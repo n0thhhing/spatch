@@ -76,6 +76,7 @@ public final class SpatchUi extends FrameLayout {
     static native void nativeRecordPlay(String uri, String title, String artist, String image, long at, long listenedMs);
     static native byte[] nativePlayStats(long nowMs, long zoneOffsetMs);
     static native byte[] nativeAroundNow(long nowMs, long zoneOffsetMs);
+    static native void nativeClearPlays();
     private static native long nativeDownloadsRevision();
     private static native long nativeDownloadsSet();
     static native String nativeDownload(String uri, int action, byte[] entry);
@@ -1102,7 +1103,8 @@ public final class SpatchUi extends FrameLayout {
     }
 
     private void saveHeard() {
-        if (heardMs == heardSaved) return;
+        // With the play log off, nothing about listening is written down.
+        if (heardMs == heardSaved || !pref("play_log", true)) return;
         heardSaved = heardMs;
         String u = heardUri, t = heardTitle, a = heardArtist, i = heardImage;
         long at = heardStarted, ms = heardMs;

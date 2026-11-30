@@ -384,7 +384,7 @@ final class SearchScreen {
             TextView tile = ui.text(mood, 17, () -> ui.ink, true);
             tile.setGravity(Gravity.BOTTOM | Gravity.START);
             tile.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-            MoodTile face = new MoodTile(hue, SpatchUi.nativeGeometry("morph" + (i * 5 % 16)), (seeded.nextFloat() - .5f) * 50f);
+            MoodTile face = new MoodTile(hue, ui.pref("mood_stickers", true) ? SpatchUi.nativeGeometry("morph" + (i * 5 % 16)) : null, (seeded.nextFloat() - .5f) * 50f);
             tile.setBackground(face);
             tile.setElevation(ui.dp(2));
             float tilt = (seeded.nextFloat() - .5f) * 5f;

@@ -302,6 +302,13 @@ final class HomeScreen {
     /** The play log's summary as last read, for the week card. */
     private String[] weekStats;
 
+    /** Drops everything shown from the play log, after it is cleared. */
+    void forgetPlays() {
+        onRepeat = new ArrayList<>();
+        aroundNow = new ArrayList<>();
+        weekStats = null;
+    }
+
     /** Once there's a bit of listening this week, a card that plays the week as a story. */
     private void weekCard(LinearLayout page) {
         String[] s = weekStats;

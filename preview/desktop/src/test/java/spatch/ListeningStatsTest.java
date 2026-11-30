@@ -35,6 +35,12 @@ public class ListeningStatsTest {
         ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.SECONDS);
         String[] stats = stats();
         assertEquals("The next song counts too", before + 2, Integer.parseInt(stats[3]));
+        ui.prefs.edit().putBoolean("play_log", false).apply();
+        ui.command(PlayerScreen.NEXT, 0, "");
+        SpatchUi.COMMANDS.submit(() -> {}).get();
+        ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals("With the play log off nothing is noted", before + 2, Integer.parseInt(stats()[3]));
+        ui.prefs.edit().putBoolean("play_log", true).apply();
         Reflect.call(ui, "goFromLink", new Class<?>[]{int.class}, SpatchUi.STATS);
         ShadowLooper.idleMainLooper();
         SpatchUi.DATA.submit(() -> {}).get();

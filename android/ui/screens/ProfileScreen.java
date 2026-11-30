@@ -246,9 +246,16 @@ final class ProfileScreen {
 
     /** Fills the listening section from `nativePlayStats`: four totals, then counted songs, then counted artists. */
     private void listening(LinearLayout box, String[] s) {
+        boolean logging = ui.pref("play_log", true);
         if (s == null || s.length < 6 || "0".equals(s[3])) {
-            box.addView(ui.emptyState("note", "badge6", "Your listening shows up here", "Play a song for 30 seconds and it starts counting"), ui.fill(-2));
+            box.addView(logging ? ui.emptyState("note", "badge6", "Your listening shows up here", "Play a song for 30 seconds and it starts counting")
+                : ui.emptyState("note", "badge6", "The play log is off", "Turn on Keep a play log in Settings → Downloads & storage"), ui.fill(-2));
             return;
+        }
+        if (!logging) {
+            TextView off = ui.text("The play log is off, so nothing new is being counted", 13, () -> ui.inkDim, false);
+            off.setPadding(ui.dp(6), ui.dp(4), ui.dp(6), ui.dp(4));
+            box.addView(off);
         }
         LinearLayout tiles = ui.row();
         tiles.setPadding(0, ui.dp(8), 0, 0);

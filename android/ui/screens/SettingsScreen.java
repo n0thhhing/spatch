@@ -69,6 +69,7 @@ final class SettingsScreen {
                 accentRow(look);
             }
             ui.controls.toggle(look, "Expressive type", "Google Sans Flex on Pixel; off uses Roboto", "expressive_type", true, true);
+            ui.controls.toggle(look, "Mood tile stickers", "A Material shape on each of Search's mood tiles", "mood_stickers", true, false);
             ui.controls.toggle(look, "Material icons", "Use Material Symbols Rounded icons instead of Spatch’s geometric icons", "material_icons", false, true, SpatchWidget::styleChanged);
             if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(look, "Material You widget", "The home-screen widget takes your wallpaper’s colours, like other widgets. Off uses the cover’s colours", "widget_material_you", true, false, SpatchWidget::styleChanged);
 
@@ -89,6 +90,7 @@ final class SettingsScreen {
             audioStatus.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10));
             visuals.addView(audioStatus);
             ui.controls.toggle(visuals, "Spinning artwork", "The cover turns slowly while music plays", "spin", true, false);
+            ui.controls.toggle(visuals, "Cookie mini player", "The mini player's round cover turns into a soft cookie shape while music plays", "mini_cookie", true, false, () -> { if (ui.mArt != null) ui.mArt.invalidate(); });
             ui.controls.toggle(visuals, "Artwork pulse", "Let the cover gently breathe with the bass", "cover_pulse", true, false);
             ui.controls.toggle(visuals, "Cover glow", "A soft pool of the palette's colours behind the cover", "cover_glow", true, false);
             ui.controls.toggle(visuals, "Blurred backdrop", "The cover, blurred and drifting, behind the player", "backdrop", true, false, () -> settingsChanged(false));
@@ -129,6 +131,7 @@ final class SettingsScreen {
 
             LinearLayout lyrics = ui.controls.card(page, "Lyrics");
             ui.controls.toggle(lyrics, "Lyrics in the player", "Three lines under the cover, tucked away when a song has none", "player_lyrics", false, false);
+            ui.controls.toggle(lyrics, "Share button", "In the lyrics screen's top bar; holding a line shares it either way", "lyrics_share", true, false);
             if (ui.pref("player_lyrics", false)) ui.controls.choice(lyrics, "Lyric lines", new String[]{"One", "Two", "Three"}, "player_lyric_lines", 1, false);
             ui.controls.toggle(lyrics, "More lyrics from LRCLIB", "Look songs up on lrclib.net, a free lyrics site, when Spotify has no lyrics or only times whole lines (for word-by-word highlighting)", "lrclib_lyrics", true, false);
             Runnable downloadModel = () -> ui.submit(SpatchUi.ART, () -> {
@@ -299,6 +302,14 @@ final class SettingsScreen {
 
             LinearLayout storage = ui.controls.card(page, "Storage");
             cacheRow(storage);
+            ui.controls.toggle(storage, "Keep a play log", "Songs you play for 30 seconds are noted on this phone, for Your listening and Home's On repeat. Never sent anywhere", "play_log", true, false);
+            ui.controls.settingsAction(storage, "Clear play log", "Forget every play noted on this phone for this account", () ->
+                ui.sheet("Clear play log?", "Your listening, On repeat and Around this time start again from nothing", new String[]{"Clear", "Cancel"}, pick -> {
+                    if (pick != 0) return;
+                    ui.submit(SpatchUi.DATA, SpatchUi::nativeClearPlays);
+                    ui.homeScreen.forgetPlays();
+                    ui.toast("Play log cleared");
+                }));
             break;
         }
         case 5: {

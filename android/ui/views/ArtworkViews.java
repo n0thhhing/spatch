@@ -146,7 +146,7 @@ final class ArtworkViews {
                         for (int i = 0; i < 144; i++) cookie[i] = (float) Math.hypot(g[2 * i], g[2 * i + 1]);
                     }
                 }
-                float target = ui.playing ? 1f : 0f;
+                float target = ui.playing && ui.pref("mini_cookie", true) ? 1f : 0f;
                 if (!ui.motion() || Math.abs(target - cookieMix) < .004f) cookieMix = target;
                 else {
                     cookieMix += (target - cookieMix) * .14f;
@@ -621,6 +621,7 @@ final class ArtworkViews {
         private float morph = 1f, morphTurn;
         private long morphAt;
         private String morphUrl = "";
+        private final android.graphics.Rect seen = new android.graphics.Rect();
 
         Disc() {
             super(ui.activity);
@@ -986,7 +987,8 @@ final class ArtworkViews {
             boolean reactiveStyle = style == 0 || style == 3 || style == 4;
             // Another Disc (the Settings preview) can sit under the player or a sheet; there it neither listens nor
             // animates, and only looks in now and then to wake up once it is uncovered.
-            boolean covered = this != ui.disc && (ui.playerOpen || ui.sheetClose != null || ui.playlist != null);
+            // Scrolled out of view counts as covered too; the slow poll redraws it soon after it scrolls back.
+            boolean covered = this != ui.disc && (ui.playerOpen || ui.sheetClose != null || ui.playlist != null || !getGlobalVisibleRect(seen));
             boolean onScreen = isShown() && getWindowVisibility() == VISIBLE;
             if (run && audio && reactiveStyle && !covered) Audio.want();
             if ((run || (settling && reactiveStyle)) && onScreen) {
