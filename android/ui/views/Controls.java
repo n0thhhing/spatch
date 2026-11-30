@@ -94,13 +94,24 @@ final class Controls {
         Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(ui.dp(2));
+        // The card's rounded outline in the row's coordinates: a row at the top or bottom of its card would otherwise
+        // spill the ripple past the card's corners.
+        android.graphics.Path card = new android.graphics.Path();
+        if (row.getParent() instanceof View) {
+            View box = (View) row.getParent();
+            float corner = ui.dp(26);
+            card.addRoundRect(-row.getLeft(), -row.getTop(), box.getWidth() - row.getLeft(), box.getHeight() - row.getTop(), corner, corner, android.graphics.Path.Direction.CW);
+        }
         android.graphics.drawable.Drawable wave = new android.graphics.drawable.Drawable() {
             @Override public void draw(Canvas c) {
                 float r = reach * t[0], fade = 1f - t[0];
                 fill.setColor((accent & 0x00ffffff) | Math.round(0x30 * fade) << 24);
                 ring.setColor((accent & 0x00ffffff) | Math.round(0x90 * fade) << 24);
+                c.save();
+                if (!card.isEmpty()) c.clipPath(card);
                 c.drawCircle(cx, cy, r, fill);
                 c.drawCircle(cx, cy, r, ring);
+                c.restore();
             }
             @Override public void setAlpha(int alpha) {}
             @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
