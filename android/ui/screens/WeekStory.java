@@ -117,7 +117,7 @@ final class WeekStory extends FrameLayout {
         }
         int at = 4, songs = Integer.parseInt(s[at++]);
         if (songs > 0) {
-            String title = s[at + 1], artist = s[at + 2], image = s[at + 3];
+            String uri = s[at], title = s[at + 1], artist = s[at + 2], image = s[at + 3];
             songTitle = title; songArtist = artist; songImage = image;
             int count = Integer.parseInt(s[at + 4]);
             Art cover = ui.artwork.new Art(Art.ROUNDED, false);
@@ -129,6 +129,9 @@ final class WeekStory extends FrameLayout {
             box.addView(frame, new LinearLayout.LayoutParams(ui.dp(230), ui.dp(230)));
             box.addView(words(title, 34, true), wrap(ui.dp(26)));
             box.addView(words(artist + " · " + count + (count == 1 ? " play" : " plays"), 17, false), wrap(ui.dp(6)));
+            TextView play = ui.pill("Play it", () -> { ui.command(PlayerScreen.PLAY, 0, uri); close(); });
+            play.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+            box.addView(play, wrap(ui.dp(18)));
             cards.add(card("Your song on repeat", null, null, box));
         }
         at += songs * 5;
