@@ -38,7 +38,8 @@ cookie shapes.
 **Your listening** (Profile → Your listening) is built from a play log kept on the phone, per account: a song counts
 once it has played for 30 seconds, and its full time heard is added when it pauses or ends. The page shows this
 week's minutes and plays, the day streak, the songs on repeat and top artists of the last four weeks, and a clock of
-the hours you listen. Home's **On repeat** shelf shows songs heard at least twice lately (Settings can hide it).
+the hours you listen. **Play your week** turns the same highlights into full-screen story cards (tap to move, hold to
+pause), ending with a picture of the week to share. Home's **On repeat** shelf shows songs heard at least twice lately (Settings can hide it).
 
 Hold a lyric line to share it, with the line after it, as a picture: the card is saved to Pictures/Spatch and handed to
 Android's share sheet (Android 10+), or the lines can be copied.

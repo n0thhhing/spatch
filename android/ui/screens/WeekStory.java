@@ -1,6 +1,7 @@
 package spatch;
 
 import android.animation.ValueAnimator;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -85,9 +86,14 @@ final class WeekStory extends FrameLayout {
         segments.count = cards.size();
     }
 
+    /** What the shareable card shows: this week's minutes, the song on repeat and the top artist. */
+    private int weekMinutes;
+    private String songTitle = "", songArtist = "", songImage = "", topArtist = "";
+
     private void build(String[] s) {
         if (s == null || s.length < 6 || "0".equals(s[3])) return;
         int minutes = Integer.parseInt(s[0]), plays = Integer.parseInt(s[1]), streak = Integer.parseInt(s[2]);
+        weekMinutes = minutes;
         cards.add(card("Your week,", "in music", "Tap to step through it", null));
         if (plays > 0) {
             TextView big = bigNumber(minutes);
@@ -96,6 +102,7 @@ final class WeekStory extends FrameLayout {
         int at = 4, songs = Integer.parseInt(s[at++]);
         if (songs > 0) {
             String title = s[at + 1], artist = s[at + 2], image = s[at + 3];
+            songTitle = title; songArtist = artist; songImage = image;
             int count = Integer.parseInt(s[at + 4]);
             Art cover = ui.artwork.new Art(Art.ROUNDED, false);
             cover.letter = SpatchUi.initial(title);
@@ -112,6 +119,7 @@ final class WeekStory extends FrameLayout {
         int artists = at < s.length ? Integer.parseInt(s[at++]) : 0;
         if (artists > 0) {
             int count = Integer.parseInt(s[at + 1]);
+            topArtist = s[at];
             TextView name = words(s[at], 52, true);
             name.setMaxLines(3);
             cards.add(card("Your top artist", null, count + (count == 1 ? " play" : " plays") + " in the last four weeks", name));
@@ -125,7 +133,91 @@ final class WeekStory extends FrameLayout {
             cards.add(card("You're", kind, "Most of your listening lands around " + when, null));
         }
         if (streak > 1) cards.add(card(streak + " days", "in a row", "Play something tomorrow to keep it going", null));
-        cards.add(card("That's your week", null, "See you next week", null));
+        View share = null;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            TextView button = ui.pill("Share your week", () -> LyricCard.share(ui, weekCard(), "week"));
+            button.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
+            share = button;
+        }
+        cards.add(card("That's your week", null, "See you next week", share));
+    }
+
+    /** The week as one picture to share, in the same style as the lyrics cards. */
+    Bitmap weekCard() {
+        int w = LyricCard.WIDTH, h = LyricCard.HEIGHT;
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        paint.setShader(new LinearGradient(0, 0, w, h, SpatchUi.blend(0xff101014, ui.accent, .7f), SpatchUi.blend(0xff101014, ui.accent2, .45f), Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w, h, paint);
+        paint.setShader(null);
+        float[] shape = SpatchUi.nativeGeometry("morph0");
+        if (shape != null && shape.length > 2) {
+            Path path = new Path();
+            for (int i = 0; i + 1 < shape.length; i += 2) {
+                float x = w * .86f + shape[i] * 420f, y = h * .14f + shape[i + 1] * 420f;
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            path.close();
+            paint.setColor(0x1affffff);
+            c.drawPath(path, paint);
+        }
+        android.text.TextPaint words = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+        words.setColor(0xffffffff);
+        words.setFakeBoldText(true);
+        float pad = 96f, y = 200f;
+        words.setTextSize(56f);
+        c.drawText("My week in music", pad, y, words);
+        words.setTextSize(260f);
+        y += 300f;
+        c.drawText(String.valueOf(weekMinutes), pad - 12f, y, words);
+        words.setFakeBoldText(false);
+        words.setTextSize(48f);
+        words.setColor(0xccffffff);
+        y += 80f;
+        c.drawText(weekMinutes == 1 ? "minute listened" : "minutes listened", pad, y, words);
+        float textWidth = w - 2 * pad;
+        if (!songTitle.isEmpty()) {
+            y += 140f;
+            words.setTextSize(36f);
+            c.drawText("On repeat", pad, y, words);
+            Bitmap cover = ui.art(songImage, 440);
+            android.graphics.RectF box = new android.graphics.RectF(pad, y + 30f, pad + 180f, y + 210f);
+            paint.setColor(0xffffffff);
+            if (cover != null) {
+                Path clip = new Path();
+                clip.addRoundRect(box, 26f, 26f, Path.Direction.CW);
+                c.save();
+                c.clipPath(clip);
+                c.drawBitmap(cover, null, box, paint);
+                c.restore();
+            }
+            float left = cover != null ? box.right + 36f : pad;
+            words.setColor(0xffffffff);
+            words.setFakeBoldText(true);
+            words.setTextSize(52f);
+            c.drawText(android.text.TextUtils.ellipsize(songTitle, words, w - left - pad, android.text.TextUtils.TruncateAt.END).toString(), left, y + 110f, words);
+            words.setFakeBoldText(false);
+            words.setTextSize(38f);
+            words.setColor(0xccffffff);
+            c.drawText(android.text.TextUtils.ellipsize(songArtist, words, w - left - pad, android.text.TextUtils.TruncateAt.END).toString(), left, y + 166f, words);
+            y += 210f;
+        }
+        if (!topArtist.isEmpty()) {
+            y += 110f;
+            words.setTextSize(36f);
+            words.setColor(0xccffffff);
+            c.drawText("Top artist", pad, y, words);
+            words.setColor(0xffffffff);
+            words.setFakeBoldText(true);
+            words.setTextSize(64f);
+            c.drawText(android.text.TextUtils.ellipsize(topArtist, words, textWidth, android.text.TextUtils.TruncateAt.END).toString(), pad, y + 80f, words);
+        }
+        words.setFakeBoldText(true);
+        words.setTextSize(34f);
+        words.setColor(0x99ffffff);
+        c.drawText("Spatch", pad, h - pad, words);
+        return out;
     }
 
     private LinearLayout column() {

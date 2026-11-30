@@ -72,6 +72,9 @@ public class ListeningStatsTest {
         shot.eraseColor(0);
         ui.draw(new Canvas(shot));
         try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/week-story.png"))) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
+        Bitmap week = (Bitmap) Reflect.call(story, "weekCard", new Class<?>[0]);
+        assertEquals(LyricCard.WIDTH, week.getWidth());
+        try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/week-card.png"))) { assertTrue(week.compress(Bitmap.CompressFormat.PNG, 100, out)); }
         Reflect.call(ui, "back", new Class<?>[0]);
         ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
         assertNull("Back closes it", story.getParent());

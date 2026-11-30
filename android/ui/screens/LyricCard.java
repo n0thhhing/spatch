@@ -42,7 +42,7 @@ final class LyricCard {
         boolean canSave = android.os.Build.VERSION.SDK_INT >= 29;
         String[] options = canSave ? new String[]{"Share as image", "Copy lines"} : new String[]{"Copy lines"};
         ui.sheet("Share lyrics", ui.title, options, pick -> {
-            if (canSave && pick == 0) share(ui, card);
+            if (canSave && pick == 0) share(ui, card, "lyrics");
             else {
                 android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
                 if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lyrics", text + "\n— " + ui.title + ", " + ui.artist));
@@ -129,13 +129,16 @@ final class LyricCard {
         return android.text.TextUtils.ellipsize(text == null ? "" : text, paint, width, android.text.TextUtils.TruncateAt.END).toString();
     }
 
-    /** Saves the card to Pictures/Spatch and opens the share sheet with it; the work runs off the main thread. */
-    private static void share(SpatchUi ui, Bitmap card) {
+    /**
+     * Saves a card to Pictures/Spatch and opens the share sheet with it; the work runs off the main thread. `what`
+     * names it in the file name and messages ("lyrics", "week"). Needs Android 10 or later.
+     */
+    static void share(SpatchUi ui, Bitmap card, String what) {
         ui.submit(SpatchUi.DATA, () -> {
             Uri saved = null;
             try {
                 ContentValues values = new ContentValues();
-                values.put(MediaStore.Images.Media.DISPLAY_NAME, "Spatch lyrics " + System.currentTimeMillis() + ".png");
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, "Spatch " + what + " " + System.currentTimeMillis() + ".png");
                 values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
                 values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Spatch");
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
@@ -149,10 +152,10 @@ final class LyricCard {
                 values.put(MediaStore.Images.Media.IS_PENDING, 0);
                 resolver.update(saved, values, null, null);
             } catch (Exception e) {
-                android.util.Log.w("SpatchUi", "Saving the lyrics card failed", e);
+                android.util.Log.w("SpatchUi", "Saving the " + what + " card failed", e);
                 // A half-written entry would otherwise sit in the gallery as a broken picture.
                 if (saved != null) try { ui.activity.getContentResolver().delete(saved, null, null); } catch (RuntimeException ignored) {}
-                ui.post(() -> ui.toast("Couldn’t save the lyrics card"));
+                ui.post(() -> ui.toast("Couldn’t save the " + what + " card"));
                 return;
             }
             Uri picture = saved;
@@ -160,7 +163,7 @@ final class LyricCard {
                 Intent send = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, picture)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
-                    ui.activity.startActivity(Intent.createChooser(send, "Share lyrics"));
+                    ui.activity.startActivity(Intent.createChooser(send, "Share " + what));
                 } catch (RuntimeException e) {
                     ui.toast("Saved to Pictures/Spatch");
                 }
