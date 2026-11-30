@@ -399,6 +399,13 @@ public final class SpatchApp {
             root.setTag(ROOT_TAG);
             ROOT_SESSIONS.put(root, accountSession);
             decor.addView(root, new FrameLayout.LayoutParams(-1, -1));
+            // A fresh screen sets the orientation too, not only a returning one: otherwise Spotify's own setting stayed
+            // and the app turned sideways whatever Allow rotation said. Again after Spotify's own resume work.
+            if (root instanceof SpatchUi) {
+                SpatchUi ui = (SpatchUi) root;
+                ui.playerScreen.applyRotation();
+                ui.post(ui.playerScreen::applyRotation);
+            }
         } catch (Throwable t) {
             android.util.Log.e("SpatchApp", "mount failed", t);
         }
