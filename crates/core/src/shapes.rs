@@ -1,7 +1,7 @@
 //! Icon and button geometry for the Android Canvas renderer.
 //!
 //! An icon is a list of subpaths on a 24-unit grid: a vertex count (negative for a closed fill),
-//! then that many x, y pairs. Round shapes are unit-sized polygons centred on the origin.
+//! then that many x, y pairs. Round shapes are unit-sized outlines centred on the origin.
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
@@ -27,15 +27,6 @@ fn ring(cx: f32, cy: f32, radius: f32, steps: usize) -> Vec<f32> {
         })
         .collect();
     stroke(&points)
-}
-
-fn polygon(count: usize, radius: impl Fn(f32) -> f32) -> Vec<f32> {
-    (0..count)
-        .flat_map(|i| {
-            let a = i as f32 / count as f32 * TAU;
-            [a.cos() * radius(a), a.sin() * radius(a)]
-        })
-        .collect()
 }
 
 /// Rays per expressive shape; enough for twelve scallops to stay round after the renderer's smoothing.
@@ -146,7 +137,9 @@ fn lobes(count: usize, leaf: f32) -> Vec<f32> {
 fn morph(kind: &str) -> Vec<f32> {
     let radii = match kind {
         "cookie4" => rays(&star(4, 0.72, 0.34, 0.34)),
+        "cookie5" => rays(&star(5, 0.8, 0.3, 0.3)),
         "cookie6" => rays(&star(6, 0.75, 0.3, 0.3)),
+        "cookie8" => rays(&star(8, 0.8, 0.24, 0.24)),
         "cookie9" => rays(&star(9, 0.8, 0.22, 0.22)),
         "cookie12" => rays(&star(12, 0.82, 0.15, 0.15)),
         "sunny" => rays(&star(8, 0.8, 0.12, 0.12)),
@@ -201,13 +194,13 @@ fn gear() -> Vec<f32> {
 /// The geometry for `kind`, or an empty list for an unknown name.
 pub fn geometry(kind: &str) -> Vec<f32> {
     match kind {
-        // Scallops for the play button: five lobes at rest, nine while playing.
-        "button5" => polygon(120, |a| 0.91 + 0.055 * (a * 5.0).cos()),
-        "button9" => polygon(120, |a| 0.91 + 0.055 * (a * 9.0).cos()),
-        // Rounder lobes for empty-state badges: four (queue), six (lyrics), eight (search).
-        "badge4" => polygon(120, |a| 0.86 + 0.1 * (a * 4.0).cos()),
-        "badge6" => polygon(120, |a| 0.88 + 0.08 * (a * 6.0).cos()),
-        "badge8" => polygon(120, |a| 0.9 + 0.06 * (a * 8.0).cos()),
+        // Material cookies for the play button: five lobes at rest, nine while playing.
+        "button5" => morph("cookie5"),
+        "button9" => morph("cookie9"),
+        // Material cookies for empty-state badges: four (queue), six (lyrics), eight (search).
+        "badge4" => morph("cookie4"),
+        "badge6" => morph("cookie6"),
+        "badge8" => morph("cookie8"),
         "play" => fill(&[(7., 4.), (20., 12.), (7., 20.)]),
         "pause" => [fill(&[(6., 5.), (10., 5.), (10., 19.), (6., 19.)]), fill(&[(14., 5.), (18., 5.), (18., 19.), (14., 19.)])].concat(),
         "previous" => [fill(&[(18.5, 5.), (7.5, 12.), (18.5, 19.)]), stroke(&[(5., 5.5), (5., 18.5)])].concat(),
