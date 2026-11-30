@@ -21,7 +21,10 @@ final class SettingsScreen {
     private final SpatchUi ui;
     SettingsScreen(SpatchUi ui) { this.ui = ui; }
 
-    private static final String[] SETTINGS_GROUPS = {"Appearance", "Playback", "Equalizer & sound", "Navigation & gestures", "Downloads & storage", "Developer", "About"};
+    /** Settings sections by number (Equalizer & sound is 2 elsewhere too); HUB_ORDER is the order the hub lists them in. */
+    private static final String[] SETTINGS_GROUPS = {"Appearance", "Playback", "Equalizer & sound", "Navigation & gestures", "Downloads & storage", "Developer", "About", "Player", "Home & library"};
+    private static final String[] HUB_CARDS = {"Make it yours", "Listening", "Storage & app"};
+    private static final int[][] HUB_ORDER = {{0, 7, 8}, {1, 2, 3}, {4, 5, 6}};
 
     private static final String[] ACCENT_NAMES = {"Default", "Lavender", "Rose", "Sky", "Mint", "Amber", "Coral"};
 
@@ -33,13 +36,16 @@ final class SettingsScreen {
     private View settingsHub() {
         LinearLayout page = ui.column();
         ui.pageHeading(page, "Settings", false);
-        LinearLayout categories = ui.controls.card(page, "Make it yours");
-        String[] summaries = {"Colour, artwork, motion and celebrations", "Quality, crossfade and listening controls",
+        String[] summaries = {"Theme, colours, icons, motion and celebrations", "Quality, crossfade and the playback backend",
             "Headphone correction, tone and dynamics", "Navigation, scroll behaviour and gestures",
-            "Downloads, artwork cache and storage", "Diagnostics and connection details", "Version and app information"};
-        for (int i = 0; i < SETTINGS_GROUPS.length; i++) {
-            final int section = i;
-            ui.controls.settingsAction(categories, SETTINGS_GROUPS[i], summaries[i], () -> { ui.settingsSection = section; ui.sound.panel = -1; ui.showPage(); ui.enter(ui.dp(28), 0); });
+            "Downloads, the artwork cache and your play log", "Diagnostics, connection details and sign-in tools", "Version and app information",
+            "Visualizer, artwork, buttons and lyrics", "Home's shelves and how Library sorts"};
+        for (int c = 0; c < HUB_CARDS.length; c++) {
+            LinearLayout categories = ui.controls.card(page, HUB_CARDS[c]);
+            for (int i : HUB_ORDER[c]) {
+                final int section = i;
+                ui.controls.settingsAction(categories, SETTINGS_GROUPS[i], summaries[i], () -> { ui.settingsSection = section; ui.sound.panel = -1; ui.showPage(); ui.enter(ui.dp(28), 0); });
+            }
         }
         return ui.scrolling(page);
     }
@@ -73,107 +79,6 @@ final class SettingsScreen {
             ui.controls.toggle(look, "Material icons", "Use Material Symbols Rounded icons instead of Spatch’s geometric icons", "material_icons", false, true, SpatchWidget::styleChanged);
             if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(look, "Material You widget", "The home-screen widget takes your wallpaper’s colours, like other widgets. Off uses the cover’s colours", "widget_material_you", true, false, SpatchWidget::styleChanged);
 
-            LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
-            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes", "Scope"}, "viz", 0, false);
-            ui.controls.choice(visuals, "Response", new String[]{"Calm", "Normal", "Lively", "Decibels"}, "viz_energy", 1, false);
-            // A small live copy of the player's cover, so each style can be seen as it is picked.
-            ArtworkViews.Disc preview = ui.artwork.new Disc();
-            preview.url = ui.image;
-            LinearLayout.LayoutParams previewAt = ui.lp(ui.dp(180), ui.dp(180));
-            previewAt.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-            previewAt.setMargins(0, ui.dp(4), 0, ui.dp(8));
-            visuals.addView(preview, previewAt);
-            ui.controls.toggle(visuals, "Follow the music", "The bars react to Spotify’s playback; if it can’t be read they pulse on their own. Android lists this as microphone access", "audio", true, false,
-                () -> { if (ui.pref("audio", true) && !Audio.directOn && !Audio.permitted(ui.activity)) ui.activity.requestPermissions(new String[]{Audio.PERMISSION}, 7341); });
-            ui.controls.toggle(visuals, "Read audio directly", "Experimental: take Spotify’s audio before the volume, so the bars keep moving at volume 0 and no microphone permission is needed", "audio_direct", false, false,
-                () -> Audio.setDirect(ui.pref("audio_direct", false)));
-            TextView audioStatus = ui.text("Status: " + Audio.status, 12, () -> ui.inkDim, false);
-            audioStatus.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10));
-            visuals.addView(audioStatus);
-            ui.controls.toggle(visuals, "Spinning artwork", "The cover turns slowly while music plays", "spin", true, false);
-            ui.controls.toggle(visuals, "Cookie mini player", "The mini player's round cover turns into a soft cookie shape while music plays", "mini_cookie", true, false, () -> { if (ui.mArt != null) ui.mArt.invalidate(); });
-            ui.controls.toggle(visuals, "Artwork pulse", "Let the cover gently breathe with the bass", "cover_pulse", true, false);
-            ui.controls.toggle(visuals, "Cover glow", "A soft pool of the palette's colours behind the cover", "cover_glow", true, false);
-            ui.controls.toggle(visuals, "Blurred backdrop", "The cover, blurred and drifting, behind the player", "backdrop", true, false, () -> settingsChanged(false));
-            if (ui.pref("backdrop", true)) ui.controls.toggle(visuals, "Ambient colour flow", "The cover's colours swirling behind the player and lyrics, in place of the blurred cover", "ambient_flow", false, true);
-            if (ui.pref("backdrop", true) && !ui.pref("ambient_flow", false)) ui.controls.choice(visuals, "Backdrop blur", GpuFx.shaders(ui.prefs) ? new String[]{"Soft", "Deep", "Streaks", "Flowing"} : new String[]{"Soft", "Deep", "Streaks"}, "backdrop_blur", 0, false);
-            if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(visuals, "GPU effects", "Drawn by the graphics chip: a smoother blurred backdrop, glowing visualizer bars, richer playlist colours and lyrics that focus on the sung line. Off uses the plain look", "gpu_fx", true, true);
-            if (android.os.Build.VERSION.SDK_INT >= 31 && ui.pref("gpu_fx", true)) ui.controls.toggle(visuals, "Frosted bars", "The mini player and tabs as frosted glass over the page. Uses noticeably more battery while scrolling", "frost", false, true);
-            ui.controls.toggle(visuals, "Floating motes", "Particles coast to a quiet stop on pause and drift again on play", "motes", true, false, () -> settingsChanged(false));
-            if (ui.pref("motes", true)) {
-                ui.controls.choice(visuals, "Mote amount", new String[]{"Few", "Normal", "Many"}, "motes_amount", 1, false);
-                ui.controls.choice(visuals, "Mote shapes", new String[]{"Dots", "Stars", "Hearts", "Mix"}, "motes_shape", 0, false);
-            }
-            ui.controls.toggle(visuals, "Rotating stickers", "The shapes behind playlist headers turn slowly. Keeps the page redrawing, so it uses some battery", "sticker_spin", true, false);
-
-            LinearLayout playerLayout = ui.controls.card(page, "Player layout & buttons");
-            ui.controls.toggle(playerLayout, "Allow rotation", "Rotate into landscape with lyrics and Up next beside the cover", "rotate", false, false, ui.playerScreen::applyRotation);
-            ui.controls.toggle(playerLayout, "Full width sideways", "In landscape the player runs to the screen's edges, past the camera hole, instead of keeping clear of it on both sides", "player_full_width", false, false);
-            ui.controls.toggle(playerLayout, "Hide controls when idle", "While music plays, chosen player elements fade after five seconds; touch to bring them back", "idle_hide", false, false, () -> {
-                if (!ui.pref("idle_hide", false)) { ui.playerScreen.idleHidden = false; for (View v : ui.playerScreen.idleViews) v.setAlpha(1f); }
-                settingsChanged(false);
-            });
-            if (ui.pref("idle_hide", false)) {
-                multiChips(playerLayout, "Fade when idle", new String[][]{
-                    {"Top bar", "idle_hide_top", "1"},
-                    {"Title & artist", "idle_hide_title", "0"},
-                    {"Seek bar", "idle_hide_wave", "0"},
-                    {"Controls", "idle_hide_controls", "1"},
-                    {"Up next", "idle_hide_next", "1"}
-                });
-            }
-            ui.controls.toggle(playerLayout, "Quality line", "What Spotify says is playing, under the artist", "player_quality", true, false);
-            ui.controls.toggle(playerLayout, "Heart button", "Save to Liked Songs from the player", "player_heart", true, false);
-            ui.controls.toggle(playerLayout, "Shuffle and repeat", "The buttons on either side of play", "player_modes", true, false);
-            ui.controls.toggle(playerLayout, "Next-up pill", "What plays next, under the controls", "player_next", true, false);
-            ui.controls.toggle(playerLayout, "Lyrics button", "In the player's top bar", "bar_lyrics", true, false);
-            ui.controls.toggle(playerLayout, "Queue button", "In the player's top bar", "bar_queue", true, false);
-            ui.controls.toggle(playerLayout, "Sleep timer button", "In the top bar instead of the more menu", "bar_timer", false, false);
-            ui.controls.toggle(playerLayout, "Devices button", "In the top bar instead of the more menu", "bar_devices", false, false);
-
-            LinearLayout lyrics = ui.controls.card(page, "Lyrics");
-            ui.controls.toggle(lyrics, "Lyrics in the player", "Three lines under the cover, tucked away when a song has none", "player_lyrics", false, false);
-            ui.controls.toggle(lyrics, "Share button", "In the lyrics screen's top bar; holding a line shares it either way", "lyrics_share", true, false);
-            if (ui.pref("player_lyrics", false)) ui.controls.choice(lyrics, "Lyric lines", new String[]{"One", "Two", "Three"}, "player_lyric_lines", 1, false);
-            ui.controls.toggle(lyrics, "More lyrics from LRCLIB", "Look songs up on lrclib.net, a free lyrics site, when Spotify has no lyrics or only times whole lines (for word-by-word highlighting)", "lrclib_lyrics", true, false);
-            Runnable downloadModel = () -> ui.submit(SpatchUi.ART, () -> {
-                try { LyricGen.download(); }
-                catch (Exception failed) { LyricGen.status = "Couldn’t get the model: " + failed.getMessage() + ". Turn this off and on to retry."; }
-            });
-            ui.controls.toggle(lyrics, "Generate missing lyrics", "Experimental: when no service has a song's lyrics, listen to it on the phone and write rough timed lyrics, saved for next time. Downloads a 60 MB speech model once; uses extra battery while it listens", "lyric_gen", false, false, () -> {
-                if (ui.pref("lyric_gen", false)) downloadModel.run();
-            });
-            ui.controls.toggle(lyrics, "Word timing from the song (experimental)", "Listen to the song on the phone to time each word of existing lyrics, saved for next time. Uses the same 60 MB speech model", "lyric_words", false, false, () -> {
-                if (ui.pref("lyric_words", false)) downloadModel.run();
-            });
-            TextView genStatus = ui.text("", 12, () -> ui.inkDim, false);
-            genStatus.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10));
-            lyrics.addView(genStatus);
-            Runnable showGen = new Runnable() {
-                @Override public void run() {
-                    boolean wantModel = ui.pref("lyric_gen", false) || ui.pref("lyric_words", false);
-                    String now = wantModel ? (LyricGen.modelReady() ? "Model ready" : LyricGen.status) : "";
-                    genStatus.setText(now);
-                    genStatus.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
-                    if (wantModel && !LyricGen.modelReady() && genStatus.isAttachedToWindow()) genStatus.postDelayed(this, 500); // follow the download
-                }
-            };
-            genStatus.post(showGen);
-            genStatus.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                @Override public void onViewAttachedToWindow(View v) { v.post(showGen); }
-                @Override public void onViewDetachedFromWindow(View v) {}
-            });
-            java.io.File lyricModel = LyricGen.model();
-            if (lyricModel != null && lyricModel.exists()) {
-                long bytes = lyricModel.length();
-                String size = bytes < 1024 * 1024 ? (bytes / 1024) + " KB" : String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0);
-                ui.controls.settingsAction(lyrics, "Delete the lyric model", size + " on disk", () -> {
-                    LyricGen.deleteModel();
-                    settingsChanged(false);
-                });
-            }
-
-
             LinearLayout celebrations = ui.controls.card(page, "Motion & celebrations");
             ui.controls.toggle(celebrations, "Reduce motion", "A calmer app, without animated transitions or celebrations", "reduce_motion", false, true);
             ui.controls.toggle(celebrations, "Playback confetti", "A burst of shapes when you tap play or pause", "confetti", true, false);
@@ -183,18 +88,6 @@ final class SettingsScreen {
             ui.controls.choice(celebrations, "Size", new String[]{"Small", "Normal", "Large"}, "confetti_size", 1, false);
             ui.controls.choice(celebrations, "Colours", new String[]{"Artwork", "Rainbow", "Solid"}, "confetti_tones", 0, false);
 
-            LinearLayout home = ui.controls.card(page, "Home");
-            ui.controls.toggle(home, "Recently played", "Spotify’s own listening history", "home_recent", true, false);
-            ui.controls.toggle(home, "On repeat", "Songs you've played most lately, counted on this phone", "home_repeat", true, false);
-            ui.controls.toggle(home, "Your week so far", "A card that plays your week back as a story", "home_week", true, false);
-            ui.controls.toggle(home, "Around this time", "Songs you usually play at this hour, counted on this phone", "home_now", true, false);
-            ui.controls.toggle(home, "Hero visualizer", "Waves of the music along the foot of the big now-playing card; they flatten and stop when paused", "hero_wave", false, true);
-            if (ui.pref("hero_wave", false)) ui.controls.choice(home, "Hero style", new String[]{"Wave", "Tides"}, "hero_wave_style", 1, false);
-            for (int i = 0; i < SpatchUi.SECTIONS.length; i++) ui.controls.toggle(home, SpatchUi.SECTIONS[i], "Show the " + SpatchUi.SECTIONS[i].toLowerCase(java.util.Locale.ROOT) + " shelf", "home_shelf_" + i, true, false);
-
-            LinearLayout library = ui.controls.card(page, "Library");
-            ui.controls.toggle(library, "Sort A to Z", "Alphabetical, with Liked Songs first; off shows Spotify’s recent order", "library_az", false, false);
-            ui.controls.toggle(library, "Show as a grid", "Big covers two to a row instead of a list", "library_grid", false, false);
             break;
         }
         case 1: {
@@ -270,8 +163,6 @@ final class SettingsScreen {
                 });
             }
 
-            LinearLayout playback = ui.controls.card(page, "Player");
-            ui.controls.toggle(playback, "Keep screen on", "While the player is open", "keep_on", true, false);
             break;
         }
         case 2: {
@@ -360,6 +251,21 @@ final class SettingsScreen {
                     }
                 });
             });
+            ui.controls.settingsAction(developer, "Connection details", "What Spatch knows about its link to Spotify, to copy for whoever is helping you", () -> {
+                String report = ui.profileScreen.connectionReport();
+                ui.sheet("Connection details", report, new String[]{"Copy details", "Close"}, choice -> {
+                    if (choice != 0) return;
+                    android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spatch connection details", report));
+                    ui.toast("Details copied");
+                });
+            });
+            ui.controls.settingsAction(developer, "Refresh profile", ui.profileScreen.refreshNote(), ui.profileScreen::refreshNow);
+            ui.controls.settingsAction(developer, "Sign in here (test)", "Spotify’s own sign-in screen, opened the way Spotify opens it", () -> {
+                String error = CoreBridge.openSpotifyLogin(ui.activity);
+                if (error != null && !error.isEmpty()) ui.toast(error, true);
+            });
+            ui.controls.settingsAction(developer, "Open native Spotify", "Briefly show Spotify’s own app to sign in or manage your account", ui::openNativeSpotify);
             ui.controls.settingsAction(developer, "Refresh library", "Reload your saved music from Spotify", () -> {
                 ui.submit(SpatchUi.DATA, () -> {
                     SpatchUi.nativeRefreshLibrary();
@@ -370,6 +276,124 @@ final class SettingsScreen {
         }
         case 6: {
             AboutScreen.render(ui, page, SpatchUi.nativeBuild());
+            break;
+        }
+        case 7: {
+            LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
+            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes", "Scope"}, "viz", 0, false);
+            ui.controls.choice(visuals, "Response", new String[]{"Calm", "Normal", "Lively", "Decibels"}, "viz_energy", 1, false);
+            // A small live copy of the player's cover, so each style can be seen as it is picked.
+            ArtworkViews.Disc preview = ui.artwork.new Disc();
+            preview.url = ui.image;
+            LinearLayout.LayoutParams previewAt = ui.lp(ui.dp(180), ui.dp(180));
+            previewAt.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            previewAt.setMargins(0, ui.dp(4), 0, ui.dp(8));
+            visuals.addView(preview, previewAt);
+            ui.controls.toggle(visuals, "Follow the music", "The bars react to Spotify’s playback; if it can’t be read they pulse on their own. Android lists this as microphone access", "audio", true, false,
+                () -> { if (ui.pref("audio", true) && !Audio.directOn && !Audio.permitted(ui.activity)) ui.activity.requestPermissions(new String[]{Audio.PERMISSION}, 7341); });
+            ui.controls.toggle(visuals, "Read audio directly", "Experimental: take Spotify’s audio before the volume, so the bars keep moving at volume 0 and no microphone permission is needed", "audio_direct", false, false,
+                () -> Audio.setDirect(ui.pref("audio_direct", false)));
+            TextView audioStatus = ui.text("Status: " + Audio.status, 12, () -> ui.inkDim, false);
+            audioStatus.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10));
+            visuals.addView(audioStatus);
+            ui.controls.toggle(visuals, "Spinning artwork", "The cover turns slowly while music plays", "spin", true, false);
+            ui.controls.toggle(visuals, "Cookie mini player", "The mini player's round cover turns into a soft cookie shape while music plays", "mini_cookie", true, false, () -> { if (ui.mArt != null) ui.mArt.invalidate(); });
+            ui.controls.toggle(visuals, "Artwork pulse", "Let the cover gently breathe with the bass", "cover_pulse", true, false);
+            ui.controls.toggle(visuals, "Cover glow", "A soft pool of the palette's colours behind the cover", "cover_glow", true, false);
+            ui.controls.toggle(visuals, "Blurred backdrop", "The cover, blurred and drifting, behind the player", "backdrop", true, false, () -> settingsChanged(false));
+            if (ui.pref("backdrop", true)) ui.controls.toggle(visuals, "Ambient colour flow", "The cover's colours swirling behind the player and lyrics, in place of the blurred cover", "ambient_flow", false, true);
+            if (ui.pref("backdrop", true) && !ui.pref("ambient_flow", false)) ui.controls.choice(visuals, "Backdrop blur", GpuFx.shaders(ui.prefs) ? new String[]{"Soft", "Deep", "Streaks", "Flowing"} : new String[]{"Soft", "Deep", "Streaks"}, "backdrop_blur", 0, false);
+            if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(visuals, "GPU effects", "Drawn by the graphics chip: a smoother blurred backdrop, glowing visualizer bars, richer playlist colours and lyrics that focus on the sung line. Off uses the plain look", "gpu_fx", true, true);
+            if (android.os.Build.VERSION.SDK_INT >= 31 && ui.pref("gpu_fx", true)) ui.controls.toggle(visuals, "Frosted bars", "The mini player and tabs as frosted glass over the page. Uses noticeably more battery while scrolling", "frost", false, true);
+            ui.controls.toggle(visuals, "Floating motes", "Particles coast to a quiet stop on pause and drift again on play", "motes", true, false, () -> settingsChanged(false));
+            if (ui.pref("motes", true)) {
+                ui.controls.choice(visuals, "Mote amount", new String[]{"Few", "Normal", "Many"}, "motes_amount", 1, false);
+                ui.controls.choice(visuals, "Mote shapes", new String[]{"Dots", "Stars", "Hearts", "Mix"}, "motes_shape", 0, false);
+            }
+            ui.controls.toggle(visuals, "Rotating stickers", "The shapes behind playlist headers turn slowly. Keeps the page redrawing, so it uses some battery", "sticker_spin", true, false);
+
+            LinearLayout playerLayout = ui.controls.card(page, "Player layout & buttons");
+            ui.controls.toggle(playerLayout, "Keep screen on", "While the player is open", "keep_on", true, false);
+            ui.controls.toggle(playerLayout, "Allow rotation", "Rotate into landscape with lyrics and Up next beside the cover", "rotate", false, false, ui.playerScreen::applyRotation);
+            ui.controls.toggle(playerLayout, "Full width sideways", "In landscape the player runs to the screen's edges, past the camera hole, instead of keeping clear of it on both sides", "player_full_width", false, false);
+            ui.controls.toggle(playerLayout, "Hide controls when idle", "While music plays, chosen player elements fade after five seconds; touch to bring them back", "idle_hide", false, false, () -> {
+                if (!ui.pref("idle_hide", false)) { ui.playerScreen.idleHidden = false; for (View v : ui.playerScreen.idleViews) v.setAlpha(1f); }
+                settingsChanged(false);
+            });
+            if (ui.pref("idle_hide", false)) {
+                multiChips(playerLayout, "Fade when idle", new String[][]{
+                    {"Top bar", "idle_hide_top", "1"},
+                    {"Title & artist", "idle_hide_title", "0"},
+                    {"Seek bar", "idle_hide_wave", "0"},
+                    {"Controls", "idle_hide_controls", "1"},
+                    {"Up next", "idle_hide_next", "1"}
+                });
+            }
+            ui.controls.toggle(playerLayout, "Quality line", "What Spotify says is playing, under the artist", "player_quality", true, false);
+            ui.controls.toggle(playerLayout, "Heart button", "Save to Liked Songs from the player", "player_heart", true, false);
+            ui.controls.toggle(playerLayout, "Shuffle and repeat", "The buttons on either side of play", "player_modes", true, false);
+            ui.controls.toggle(playerLayout, "Next-up pill", "What plays next, under the controls", "player_next", true, false);
+            ui.controls.toggle(playerLayout, "Lyrics button", "In the player's top bar", "bar_lyrics", true, false);
+            ui.controls.toggle(playerLayout, "Queue button", "In the player's top bar", "bar_queue", true, false);
+            ui.controls.toggle(playerLayout, "Sleep timer button", "In the top bar instead of the more menu", "bar_timer", false, false);
+            ui.controls.toggle(playerLayout, "Devices button", "In the top bar instead of the more menu", "bar_devices", false, false);
+
+            LinearLayout lyrics = ui.controls.card(page, "Lyrics");
+            ui.controls.toggle(lyrics, "Lyrics in the player", "Three lines under the cover, tucked away when a song has none", "player_lyrics", false, false);
+            ui.controls.toggle(lyrics, "Share button", "In the lyrics screen's top bar; holding a line shares it either way", "lyrics_share", true, false);
+            if (ui.pref("player_lyrics", false)) ui.controls.choice(lyrics, "Lyric lines", new String[]{"One", "Two", "Three"}, "player_lyric_lines", 1, false);
+            ui.controls.toggle(lyrics, "More lyrics from LRCLIB", "Look songs up on lrclib.net, a free lyrics site, when Spotify has no lyrics or only times whole lines (for word-by-word highlighting)", "lrclib_lyrics", true, false);
+            Runnable downloadModel = () -> ui.submit(SpatchUi.ART, () -> {
+                try { LyricGen.download(); }
+                catch (Exception failed) { LyricGen.status = "Couldn’t get the model: " + failed.getMessage() + ". Turn this off and on to retry."; }
+            });
+            ui.controls.toggle(lyrics, "Generate missing lyrics", "Experimental: when no service has a song's lyrics, listen to it on the phone and write rough timed lyrics, saved for next time. Downloads a 60 MB speech model once; uses extra battery while it listens", "lyric_gen", false, false, () -> {
+                if (ui.pref("lyric_gen", false)) downloadModel.run();
+            });
+            ui.controls.toggle(lyrics, "Word timing from the song (experimental)", "Listen to the song on the phone to time each word of existing lyrics, saved for next time. Uses the same 60 MB speech model", "lyric_words", false, false, () -> {
+                if (ui.pref("lyric_words", false)) downloadModel.run();
+            });
+            TextView genStatus = ui.text("", 12, () -> ui.inkDim, false);
+            genStatus.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(10));
+            lyrics.addView(genStatus);
+            Runnable showGen = new Runnable() {
+                @Override public void run() {
+                    boolean wantModel = ui.pref("lyric_gen", false) || ui.pref("lyric_words", false);
+                    String now = wantModel ? (LyricGen.modelReady() ? "Model ready" : LyricGen.status) : "";
+                    genStatus.setText(now);
+                    genStatus.setVisibility(now.isEmpty() ? View.GONE : View.VISIBLE);
+                    if (wantModel && !LyricGen.modelReady() && genStatus.isAttachedToWindow()) genStatus.postDelayed(this, 500); // follow the download
+                }
+            };
+            genStatus.post(showGen);
+            genStatus.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) { v.post(showGen); }
+                @Override public void onViewDetachedFromWindow(View v) {}
+            });
+            java.io.File lyricModel = LyricGen.model();
+            if (lyricModel != null && lyricModel.exists()) {
+                long bytes = lyricModel.length();
+                String size = bytes < 1024 * 1024 ? (bytes / 1024) + " KB" : String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0);
+                ui.controls.settingsAction(lyrics, "Delete the lyric model", size + " on disk", () -> {
+                    LyricGen.deleteModel();
+                    settingsChanged(false);
+                });
+            }
+            break;
+        }
+        case 8: {
+            LinearLayout home = ui.controls.card(page, "Home");
+            ui.controls.toggle(home, "Recently played", "Spotify’s own listening history", "home_recent", true, false);
+            ui.controls.toggle(home, "On repeat", "Songs you've played most lately, counted on this phone", "home_repeat", true, false);
+            ui.controls.toggle(home, "Your week so far", "A card that plays your week back as a story", "home_week", true, false);
+            ui.controls.toggle(home, "Around this time", "Songs you usually play at this hour, counted on this phone", "home_now", true, false);
+            ui.controls.toggle(home, "Hero visualizer", "Waves of the music along the foot of the big now-playing card; they flatten and stop when paused", "hero_wave", false, true);
+            if (ui.pref("hero_wave", false)) ui.controls.choice(home, "Hero style", new String[]{"Wave", "Tides"}, "hero_wave_style", 1, false);
+            for (int i = 0; i < SpatchUi.SECTIONS.length; i++) ui.controls.toggle(home, SpatchUi.SECTIONS[i], "Show the " + SpatchUi.SECTIONS[i].toLowerCase(java.util.Locale.ROOT) + " shelf", "home_shelf_" + i, true, false);
+
+            LinearLayout library = ui.controls.card(page, "Library");
+            ui.controls.toggle(library, "Sort A to Z", "Alphabetical, with Liked Songs first; off shows Spotify’s recent order", "library_az", false, false);
+            ui.controls.toggle(library, "Show as a grid", "Big covers two to a row instead of a list", "library_grid", false, false);
             break;
         }
         }

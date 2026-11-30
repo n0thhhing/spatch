@@ -247,7 +247,7 @@ public class MacPreviewTest {
         Reflect.settle();
         assertEquals("Opened Profile from Settings", 5, field(ui, "tab"));
         assertTrue("Profile exposes sign-in/switch-account option",
-            find(root, "Sign in or switch account") != null);
+            find(root, "Switch account") != null);
         View playlistsRow = find(root, "Your playlists");
         if (!playlistsRow.isClickable()) playlistsRow = (View) playlistsRow.getParent();
         playlistsRow.performClick();
@@ -329,7 +329,7 @@ public class MacPreviewTest {
         assertEquals(true, field(ui, "dockHidden"));
         Reflect.call(ui, "scrollDock", scrollTypes, -100, false);
         assertEquals(false, field(ui, "dockHidden"));
-        View appearance = find(root, "Appearance");
+        View appearance = find(root, "Player");
         if (!appearance.isClickable()) appearance = (View) appearance.getParent();
         appearance.performClick();
         Reflect.settle();

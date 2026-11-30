@@ -116,7 +116,7 @@ final class ProfileScreen {
             case SpatchUi.LIBRARY: return "Library";
             case SpatchUi.SETTINGS: return "Settings";
             case SpatchUi.PROFILE: return "Profile";
-            case SpatchUi.STATS: return "Your library";
+            case SpatchUi.STATS: return "Your listening";
             default: return "Back";
         }
     }
@@ -131,9 +131,8 @@ final class ProfileScreen {
         ui.openNativeSpotify();
     }
 
-    /** What Spatch knows about the connection to Spotify, with a button to copy it for whoever is helping. */
-    private void connectionCard(LinearLayout page) {
-        LinearLayout box = ui.settingsScreen.card(page, "Connection");
+    /** What Spatch knows about the connection to Spotify (shown in Settings → Developer, to copy for whoever is helping). */
+    String connectionReport() {
         String[] c;
         try { c = SpatchUi.nativeConnection(); } catch (RuntimeException | LinkageError failed) { c = null; }
         String library = c != null && c.length > 0 ? c[0] : "unknown";
@@ -144,15 +143,22 @@ final class ProfileScreen {
             .append("\nUsername: ").append(username)
             .append("\nProfile: ").append(profileError.isEmpty() ? (profileLoading ? "loading" : "ok") : profileError);
         if (!lookup.isEmpty()) report.append("\nLast lookup: ").append(lookup);
-        TextView facts = ui.text(report.toString(), 13, () -> ui.inkDim, false);
-        facts.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(6));
-        box.addView(facts, ui.fill(-2));
-        final String copy = report.toString();
-        ui.settingsScreen.settingsAction(box, "Copy details", "For troubleshooting: paste it to whoever is helping you", () -> {
-            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spatch connection details", copy));
-            ui.toast("Details copied");
-        });
+        return report.toString();
+    }
+
+    /** Asks Spotify for the name and photo again, saying so. */
+    void refreshNow() {
+        profileAnnounce = true;
+        ui.toast(profileLoading ? "Still checking your Spotify account…" : "Checking your Spotify account…");
+        loadProfile(true);
+    }
+
+    /** When the name and photo were last read, for the refresh row. */
+    String refreshNote() {
+        return profileUsername.isEmpty() ? "Spatch is still working out who you are. Tap to check now."
+            : profileLoading ? "Checking your Spotify account…"
+            : profileAt == 0 ? "Reload your name and photo from Spotify"
+            : "Reload your name and photo from Spotify · Updated " + ago(profileAt);
     }
 
     View profilePage() {
@@ -178,27 +184,13 @@ final class ProfileScreen {
             if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spotify profile", link));
             ui.toast("Profile link copied");
         });
-        String refreshSubtitle = profileUsername.isEmpty() ? "Spatch is still working out who you are. Tap to check now."
-            : profileLoading ? "Checking your Spotify account…"
-            : profileAt == 0 ? "Reload your name and photo from Spotify"
-            : "Reload your name and photo from Spotify · Updated " + ago(profileAt);
-        ui.settingsScreen.settingsAction(identity, "Refresh profile", refreshSubtitle, () -> {
-            profileAnnounce = true;
-            ui.toast(profileLoading ? "Still checking your Spotify account…" : "Checking your Spotify account…");
-            loadProfile(true);
-        });
-        ui.settingsScreen.settingsAction(identity, "Sign in or switch account", "Opens Spotify’s own screens to sign in or add an account. If you’re already signed in, you don’t need this.", this::openLogin);
-        ui.settingsScreen.settingsAction(identity, "Sign in here (test)", "Spotify’s own sign-in screen, opened the way Spotify opens it", () -> {
-            String error = CoreBridge.openSpotifyLogin(ui.activity);
-            if (error != null && !error.isEmpty()) ui.toast(error, true);
-        });
-        ui.settingsScreen.settingsAction(identity, "Open native Spotify", "Temporarily reveal Spotify’s own interface to sign in or manage account", ui::openNativeSpotify);
-        connectionCard(page);
+        ui.settingsScreen.settingsAction(identity, "Switch account", "Spotify’s own screens, to add or change account", this::openLogin);
+        // Troubleshooting (connection details, refreshing, the test sign-in, Spotify's own screens) lives in
+        // Settings → Developer; this page is about you and your music.
         LinearLayout music = ui.settingsScreen.card(page, "Your music");
+        ui.settingsScreen.settingsAction(music, "Your listening", "Minutes, streaks and what's on repeat", () -> ui.goFromLink(SpatchUi.STATS));
         ui.settingsScreen.settingsAction(music, "Your playlists", "Open your library", () -> { ui.filter = 0; ui.goFromLink(SpatchUi.LIBRARY); });
         ui.settingsScreen.settingsAction(music, "Create a playlist", "Start a new collection", () -> { ui.creation.pendingPlaylistSong = null; ui.creation.openCreatePlaylist(false); });
-        ui.settingsScreen.settingsAction(music, "Your listening", "Minutes, streaks and what's on repeat", () -> ui.goFromLink(SpatchUi.STATS));
-        ui.settingsScreen.settingsAction(music, "Settings", "Personalise Spatch", () -> ui.openSettings(true));
         return ui.scrolling(page);
     }
 
