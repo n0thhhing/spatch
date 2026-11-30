@@ -2609,6 +2609,26 @@ public final class SpatchUi extends FrameLayout {
         LinearLayout box = column();
         box.setGravity(Gravity.CENTER_HORIZONTAL);
         box.setPadding(dp(24), dp(28), dp(24), dp(20));
+        View badge = emptyBadge(symbol, shape);
+        box.addView(badge, lp(dp(80), dp(80)));
+        if (motion()) {
+            badge.setScaleX(.4f); badge.setScaleY(.4f); badge.setRotation(-60f);
+            badge.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(520).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+        }
+        TextView head = text(title, 17, () -> ink, true);
+        head.setGravity(Gravity.CENTER);
+        head.setPadding(0, dp(14), 0, dp(4));
+        box.addView(head, fill(-2));
+        if (hint != null) {
+            TextView sub = text(hint, 13, () -> inkDim, false);
+            sub.setGravity(Gravity.CENTER);
+            box.addView(sub, fill(-2));
+        }
+        return box;
+    }
+
+    /** `symbol` on a tonal Material shape (`shape` is a badge geometry), sized by its layout. */
+    View emptyBadge(String symbol, String shape) {
         float[] outline = nativeGeometry(shape);
         View badge = new View(activity) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2631,21 +2651,7 @@ public final class SpatchUi extends FrameLayout {
             }
         };
         badge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        box.addView(badge, lp(dp(80), dp(80)));
-        if (motion()) {
-            badge.setScaleX(.4f); badge.setScaleY(.4f); badge.setRotation(-60f);
-            badge.animate().scaleX(1f).scaleY(1f).rotation(0f).setDuration(520).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
-        }
-        TextView head = text(title, 17, () -> ink, true);
-        head.setGravity(Gravity.CENTER);
-        head.setPadding(0, dp(14), 0, dp(4));
-        box.addView(head, fill(-2));
-        if (hint != null) {
-            TextView sub = text(hint, 13, () -> inkDim, false);
-            sub.setGravity(Gravity.CENTER);
-            box.addView(sub, fill(-2));
-        }
-        return box;
+        return badge;
     }
 
 

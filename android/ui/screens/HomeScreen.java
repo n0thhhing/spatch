@@ -250,6 +250,8 @@ final class HomeScreen {
             page.addView(liked, likedParams);
         }
 
+        weekCard(page);
+
         boolean any = false, hidden = false;
         cascadeShelf = !cascaded && ui.motion() ? 0 : -1;
         if (!ui.pref("home_recent", true)) hidden = true;
@@ -294,12 +296,37 @@ final class HomeScreen {
     List<MediaEntry> recent = new ArrayList<>();
     /** Songs from the phone's play log heard at least twice in the last four weeks, most played first. */
     List<MediaEntry> onRepeat = new ArrayList<>();
+    /** The play log's summary as last read, for the week card. */
+    private String[] weekStats;
+
+    /** Once there's a bit of listening this week, a card that plays the week as a story. */
+    private void weekCard(LinearLayout page) {
+        String[] s = weekStats;
+        if (!ui.pref("home_week", true) || s == null || s.length < 6 || PlaylistScreen.parseInt(s[0]) < 10) return;
+        LinearLayout card = ui.row();
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(ui.dp(14), ui.dp(12), ui.dp(16), ui.dp(12));
+        ui.bgRound(card, 26, () -> SpatchUi.blend(ui.surfHi, ui.accent2, .22f));
+        View badge = ui.emptyBadge("sparkle", "badge8");
+        card.addView(badge, ui.lp(ui.dp(44), ui.dp(44)));
+        LinearLayout words = ui.column();
+        words.setPadding(ui.dp(14), 0, 0, 0);
+        TextView title = ui.text("Your week so far", 17, () -> ui.ink, true);
+        TextView sub = ui.text(s[0] + " minutes · tap to play it back", 13, () -> ui.inkDim, false);
+        ui.oneLine(title); ui.oneLine(sub);
+        words.addView(title);
+        words.addView(sub);
+        card.addView(words, ui.weight());
+        card.addView(ui.icon("play", () -> ui.ink), ui.lp(ui.dp(22), ui.dp(22)));
+        ui.tappable(card, "Play your week", () -> WeekStory.open(ui, s));
+        LinearLayout.LayoutParams at = ui.fill(-2);
+        at.topMargin = ui.dp(12);
+        page.addView(card, at);
+    }
     private long recentAt;
     private boolean loadingRecent;
 
-    private static List<MediaEntry> repeatFromLog() {
-        long now = System.currentTimeMillis();
-        String[] s = unpackStrings(SpatchUi.nativePlayStats(now, java.util.TimeZone.getDefault().getOffset(now)));
+    private static List<MediaEntry> repeatFromLog(String[] s) {
         List<MediaEntry> songs = new ArrayList<>();
         if (s == null || s.length < 5) return songs;
         for (int i = 0, at = 5, n = Integer.parseInt(s[4]); i < n; i++, at += 5) {
@@ -323,9 +350,13 @@ final class HomeScreen {
                     if ((ui.tab == SpatchUi.HOME || ui.tab == SpatchUi.STATS) && ui.playlist == null && ui.sheetClose == null) ui.showPage();
                 });
             }
-            List<MediaEntry> repeat = repeatFromLog();
+            long wall = System.currentTimeMillis();
+            String[] stats = unpackStrings(SpatchUi.nativePlayStats(wall, java.util.TimeZone.getDefault().getOffset(wall)));
+            List<MediaEntry> repeat = repeatFromLog(stats);
             ui.post(() -> {
-                if (repeat.equals(onRepeat)) return;
+                boolean weekChanged = stats != null && (weekStats == null || !stats[0].equals(weekStats[0]));
+                weekStats = stats;
+                if (repeat.equals(onRepeat) && !weekChanged) return;
                 onRepeat = repeat;
                 if (ui.tab == SpatchUi.HOME && ui.playlist == null && ui.sheetClose == null) ui.showPage();
             });
