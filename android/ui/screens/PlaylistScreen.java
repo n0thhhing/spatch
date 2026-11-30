@@ -47,6 +47,8 @@ final class PlaylistScreen {
     private RectF flightFrom;
     private String flightImage = "";
     private boolean flightCircle;
+    /** The tapped cover's corner radius (px), which the flying cover starts from. */
+    private float flightCorner;
     private TextView nowPlayingChip, songsNoMatch, songCount;
     private String songCountText = "";
 
@@ -326,6 +328,7 @@ final class PlaylistScreen {
         flightFrom = new RectF(l, t, l + artView.getWidth(), t + artView.getHeight());
         flightImage = img;
         flightCircle = circle;
+        flightCorner = artView instanceof Art ? ((Art) artView).corner() : ui.dp(16);
     }
 
     private void launchHeroFlight(final View cover, final RectF from, final String img, final boolean circ) {
@@ -361,7 +364,18 @@ final class PlaylistScreen {
                     if (flyer.getParent() != null) ui.removeView(flyer);
                 };
                 cover.postDelayed(finish, 420);
-                flyer.animate().x(tx).y(ty).scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(SpatchUi.EMPHASIZED).withEndAction(finish).start();
+                // The corners ease from the tapped cover's rounding to the header's as it grows, instead of the flyer
+                // carrying its own fixed rounding (scaled with it) and snapping to the header's when it lands.
+                float startScale = from.width() / tw, startCorner = flightCorner, endCorner = ui.dp(26);
+                if (!circ) flyer.cornerPx = startCorner / Math.max(.01f, startScale);
+                flyer.animate().x(tx).y(ty).scaleX(1f).scaleY(1f).setDuration(340).setInterpolator(SpatchUi.EMPHASIZED)
+                    .setUpdateListener(circ ? null : a -> {
+                        float scale = Math.max(.01f, flyer.getScaleX());
+                        float progress = startScale >= 1f ? 1f : Math.max(0f, Math.min(1f, (scale - startScale) / (1f - startScale)));
+                        flyer.cornerPx = (startCorner + (endCorner - startCorner) * progress) / scale;
+                        flyer.invalidate();
+                    })
+                    .withEndAction(finish).start();
                 return true;
             }
         });

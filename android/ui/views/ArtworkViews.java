@@ -40,6 +40,15 @@ final class ArtworkViews {
         String letter = "";
         /** Liked Songs, which has no cover: a gradient tile with a heart instead. */
         boolean heart;
+        /** A corner radius in px that overrides the shape's own, for a cover in flight between two roundings; -1 for none. */
+        float cornerPx = -1;
+
+        /** The corner radius this art draws with now, in px. */
+        float corner() {
+            if (cornerPx >= 0) return cornerPx;
+            float w = getWidth(), h = getHeight(), pad = ring ? ui.dp(4) : 0;
+            return shapeKind == CIRCLE ? Math.min(w, h) / 2 - pad : shapeKind == WIDE ? 0 : ui.dp(16);
+        }
         private final Path heartPath = new Path(), glyphPath = new Path();
         private String url = "";
         private final boolean ring;
@@ -136,7 +145,7 @@ final class ArtworkViews {
             if (w == 0) return;
             float pad = ring ? ui.dp(4) : 0;
             box.set(pad, pad, w - pad, h - pad);
-            float r = shapeKind == CIRCLE ? Math.min(box.width(), box.height()) / 2 : shapeKind == WIDE ? 0 : ui.dp(16);
+            float r = cornerPx >= 0 ? cornerPx : shapeKind == CIRCLE ? Math.min(box.width(), box.height()) / 2 : shapeKind == WIDE ? 0 : ui.dp(16);
             long now = SystemClock.uptimeMillis();
             if (cookieWhilePlaying) {
                 if (cookie == null) {
