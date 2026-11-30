@@ -88,8 +88,9 @@ final class LyricCard {
         words.setTextSize(40f);
         words.setColor(0xccffffff);
         c.drawText(ellipsize(artist, words, textWidth), textLeft, pad + 132f, words);
-        // The lyric itself, shrinking until it fits the space under the header.
-        String text = String.join("\n", lines).trim();
+        // The lyric itself, shrinking until it fits the space under the header. A blank line keeps separate lyric
+        // lines apart from a single line that wraps.
+        String text = String.join("\n\n", lines).trim();
         words.setColor(0xffffffff);
         words.setFakeBoldText(true);
         int width = (int) (WIDTH - 2 * pad);

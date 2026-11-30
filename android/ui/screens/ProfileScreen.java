@@ -259,7 +259,9 @@ final class ProfileScreen {
             tile.setPadding(ui.dp(14), ui.dp(14), ui.dp(10), ui.dp(14));
             int tint = i;
             ui.bgRound(tile, 24, () -> SpatchUi.blend(ui.surf, tint == 1 ? ui.accent2 : ui.accent, .16f));
-            TextView number = ui.text("0", 30, () -> ui.ink, true);
+            TextView number = ui.text("0", 34, () -> ui.ink, true);
+            number.setIncludeFontPadding(false);
+            number.setLetterSpacing(-.02f);
             tile.addView(number);
             tile.addView(ui.text(totals[i][1], 13, () -> ui.ink, true));
             tile.addView(ui.text(totals[i][2], 12, () -> ui.inkDim, false));
@@ -390,7 +392,7 @@ final class ProfileScreen {
         }
 
         @Override protected void onDraw(android.graphics.Canvas c) {
-            float cx = getWidth() / 2f, cy = getHeight() / 2f, outer = Math.min(cx, cy) - ui.dp(8), inner = outer * .42f;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, outer = Math.min(cx, cy) - ui.dp(22), inner = outer * .42f;
             float most = hours[peak];
             paint.setStyle(android.graphics.Paint.Style.FILL);
             paint.setColor(SpatchUi.blend(ui.surf, ui.accent, .12f));
@@ -406,6 +408,15 @@ final class ProfileScreen {
                 c.drawLine(cx + cos * inner, cy + sin * inner, cx + cos * reach, cy + sin * reach, paint);
             }
             paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            // Midnight, 6 AM, noon and 6 PM around the face, so the day reads at a glance.
+            paint.setColor(ui.inkDim);
+            paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 10, getResources().getDisplayMetrics()));
+            float mid = -(paint.ascent() + paint.descent()) / 2f;
+            String[] marks = {"12a", "6a", "12p", "6p"};
+            for (int q = 0; q < 4; q++) {
+                double a = -Math.PI / 2 + q * Math.PI / 2;
+                c.drawText(marks[q], cx + (float) Math.cos(a) * (outer + ui.dp(12)), cy + (float) Math.sin(a) * (outer + ui.dp(12)) + mid, paint);
+            }
             paint.setColor(ui.ink);
             paint.setFakeBoldText(true);
             paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 18, getResources().getDisplayMetrics()));

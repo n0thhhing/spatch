@@ -256,7 +256,9 @@ final class WeekStory extends FrameLayout {
     }
 
     private TextView bigNumber(int to) {
-        TextView v = words("0", 96, true);
+        TextView v = words("0", 128, true);
+        v.setIncludeFontPadding(false);
+        v.setLetterSpacing(-.03f);
         v.setTag(to);
         return v;
     }
@@ -334,7 +336,14 @@ final class WeekStory extends FrameLayout {
         long now = SystemClock.uptimeMillis();
         if (a == MotionEvent.ACTION_DOWN) {
             downAt = heldAt = now;
+            // The card sinks a little and the bars dim while held, so the pause is felt.
+            if (ui.motion()) {
+                stage.animate().scaleX(.97f).scaleY(.97f).setDuration(160).setInterpolator(SpatchUi.EMPHASIZED).start();
+                segments.animate().alpha(.35f).setDuration(160).start();
+            }
         } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            stage.animate().scaleX(1f).scaleY(1f).setDuration(ui.motion() ? 220 : 0).setInterpolator(SpatchUi.EMPHASIZED).start();
+            segments.animate().alpha(1f).setDuration(ui.motion() ? 220 : 0).start();
             // A hold pauses the card; letting go carries on from where it was.
             if (heldAt != 0) cardAt += now - heldAt;
             heldAt = 0;
