@@ -127,7 +127,9 @@ final class WeekStory extends FrameLayout {
             frame.addView(cover, new LayoutParams(-1, -1));
             LinearLayout box = column();
             box.addView(frame, new LinearLayout.LayoutParams(ui.dp(230), ui.dp(230)));
-            box.addView(words(title, 34, true), wrap(ui.dp(26)));
+            LinearLayout.LayoutParams titleAt = wrap(ui.dp(26));
+            titleAt.width = -1;
+            box.addView(fitted(words(title, 34, true), title, 20, 34), titleAt);
             box.addView(words(artist + " · " + count + (count == 1 ? " play" : " plays"), 17, false), wrap(ui.dp(6)));
             TextView play = ui.pill("Play it", () -> { ui.command(PlayerScreen.PLAY, 0, uri); close(); });
             play.setLayoutParams(new LinearLayout.LayoutParams(-2, -2));
@@ -139,8 +141,7 @@ final class WeekStory extends FrameLayout {
         if (artists > 0) {
             int count = Integer.parseInt(s[at + 1]);
             topArtist = s[at];
-            TextView name = words(s[at], 52, true);
-            name.setMaxLines(3);
+            TextView name = fitted(words(s[at], 52, true), s[at], 24, 52);
             cards.add(card("Your top artist", null, count + (count == 1 ? " play" : " plays") + " in the last four weeks", name));
         }
         at += artists * 2;
@@ -263,6 +264,21 @@ final class WeekStory extends FrameLayout {
         return v;
     }
 
+    /**
+     * Shrinks a big name until it fits, rather than breaking a word: one word stays on one line, longer names may
+     * take two, breaking only between words.
+     */
+    private TextView fitted(TextView v, String text, int smallest, int largest) {
+        v.setMaxLines(text.trim().contains(" ") ? 2 : 1);
+        v.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        if (android.os.Build.VERSION.SDK_INT >= 26) v.setAutoSizeTextTypeUniformWithConfiguration(smallest, largest, 2, android.util.TypedValue.COMPLEX_UNIT_SP);
+        else v.setTextSize(smallest);
+        v.setTag(R_FILL, Boolean.TRUE);
+        return v;
+    }
+
+    private static final int R_FILL = 0x7f5a0101;
+
     private TextView bigNumber(int to) {
         TextView v = words("0", 128, true);
         v.setIncludeFontPadding(false);
@@ -278,7 +294,12 @@ final class WeekStory extends FrameLayout {
         box.setPadding(ui.dp(32), ui.inset.top + ui.dp(64), ui.dp(32), ui.inset.bottom + ui.dp(48));
         box.addView(words(lead, middle == null && headline == null ? 44 : 22, middle == null && headline == null), wrap(0));
         if (headline != null) box.addView(words(headline, 48, true), wrap(ui.dp(4)));
-        if (middle != null) box.addView(middle, wrap(ui.dp(18)));
+        if (middle != null) {
+            LinearLayout.LayoutParams at = wrap(ui.dp(18));
+            // Autosized text needs a fixed width to fit into.
+            if (Boolean.TRUE.equals(middle.getTag(R_FILL))) at.width = -1;
+            box.addView(middle, at);
+        }
         if (note != null) box.addView(words(note, 17, false), wrap(ui.dp(18)));
         return box;
     }
