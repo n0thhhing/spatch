@@ -480,6 +480,8 @@ final class WeekStory extends FrameLayout {
                 wash = new LinearGradient(0, 0, w, h, a, b, Shader.TileMode.CLAMP);
                 washFor = odd;
             }
+            // The paint still holds the faint shape colour from the last frame, whose alpha would fade the wash.
+            paint.setColor(0xff000000);
             paint.setShader(wash);
             c.drawRect(0, 0, w, h, paint);
             paint.setShader(null);

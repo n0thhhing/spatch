@@ -80,6 +80,14 @@ public class ListeningStatsTest {
         shot.eraseColor(0);
         ui.draw(new Canvas(shot));
         try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/week-story.png"))) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
+        // The backdrop must stay opaque frame after frame, or the page shows through the story.
+        Bitmap frames = Bitmap.createBitmap(story.getWidth(), story.getHeight(), Bitmap.Config.ARGB_8888);
+        story.draw(new Canvas(frames));
+        int first = frames.getPixel(4, story.getHeight() - 4);
+        frames.eraseColor(0);
+        story.draw(new Canvas(frames));
+        assertEquals("The second frame looks like the first", first, frames.getPixel(4, story.getHeight() - 4));
+        assertEquals(0xff, first >>> 24);
         Bitmap week = (Bitmap) Reflect.call(story, "weekCard", new Class<?>[0]);
         assertEquals(LyricCard.WIDTH, week.getWidth());
         try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/week-card.png"))) { assertTrue(week.compress(Bitmap.CompressFormat.PNG, 100, out)); }
