@@ -1555,7 +1555,11 @@ public final class SpatchUi extends FrameLayout {
         scrollTravel = 0;
         dockUi.setDockHidden(false);
         if (playlist == null && watchingPlaylist) { watchingPlaylist = false; WATCHES.execute(SpatchUi::nativeStopPlaylist); }
-        if (playlistScreen.flightView != null) { removeView(playlistScreen.flightView); playlistScreen.flightView = null; }
+        // The same page rebuilt (its data arrived, say) while it was still coming in: the new one carries on from where
+        // the old one was, rather than the entrance and the cover's flight starting over or cutting off.
+        View old = pageHost.getChildCount() > 0 ? pageHost.getChildAt(0) : null;
+        boolean samePage = old != null && pageKey().equals(shownKey);
+        if (playlistScreen.flightView != null && !samePage) { removeView(playlistScreen.flightView); playlistScreen.flightView = null; }
         rememberScroll();
         pageHost.removeAllViews();
         pageScroll = null;
@@ -1565,6 +1569,14 @@ public final class SpatchUi extends FrameLayout {
         if (topScrim != null) topScrim.setVisibility(playlist == null ? VISIBLE : GONE);
         View page = playlist != null ? playlistScreen.playlistPage() : tab == HOME ? homeScreen.homePage() : tab == SEARCH ? searchScreen.searchPage() : tab == LIBRARY ? libraryScreen.libraryPage() : tab == CREATE ? createPage() : tab == PROFILE ? profileScreen.profilePage() : tab == STATS ? profileScreen.statsPage() : settingsScreen.settingsPage();
         pageHost.addView(page, new LayoutParams(-1, -1));
+        if (samePage && motion() && old.getAlpha() < 1f) {
+            page.forceHasOverlappingRendering(false);
+            page.setAlpha(old.getAlpha());
+            page.setTranslationX(old.getTranslationX());
+            page.setTranslationY(old.getTranslationY());
+            page.animate().alpha(1f).translationX(0).translationY(0).setDuration(Math.max(60, Math.round(300 * (1f - old.getAlpha())))).setInterpolator(EMPHASIZED).start();
+        }
+        if (samePage && playlistScreen.flightView != null && playlistScreen.headCover != null) playlistScreen.headCover.setAlpha(0f);
         shownKey = pageKey();
         restoreScroll();
         if (tab != SETTINGS && playlist == null) refreshLibraryIfStale();

@@ -355,6 +355,8 @@ final class PlaylistScreen {
                 flightView = flyer;
                 final Runnable finish = () -> {
                     cover.setAlpha(1f);
+                    // The page may have been rebuilt mid-flight; its new cover waited hidden for this landing.
+                    if (headCover != null) headCover.setAlpha(1f);
                     if (flightView == flyer) flightView = null;
                     if (flyer.getParent() != null) ui.removeView(flyer);
                 };
