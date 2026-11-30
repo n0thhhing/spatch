@@ -584,6 +584,7 @@ final class ArtworkViews {
         private int morphFrom, morphTo;
         private float morph = 1f, morphTurn;
         private long morphAt;
+        private String morphUrl = "";
 
         Disc() {
             super(ui.activity);
@@ -798,9 +799,12 @@ final class ArtworkViews {
             int style = ui.prefs.getInt("viz", 0);
             boolean shapes = style == 4 && morphs.length > 1;
             if (shapes) {
-                // A strong kick moves to the next shape; quiet stretches still change every few seconds.
+                // A strong kick moves to the next shape; quiet stretches still change every few seconds, and a new
+                // song changes it at once.
                 long gap = now - morphAt;
-                if (run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
+                boolean newSong = !url.equals(morphUrl);
+                morphUrl = url;
+                if (newSong && morphAt != 0 || run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
                     morphFrom = morphTo;
                     morphTo = (morphTo + 1) % morphs.length;
                     morph = animate ? 0f : 1f;
