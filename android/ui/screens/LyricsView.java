@@ -393,11 +393,14 @@ final class LyricsView {
         };
         refreshOffset.run();
         TextView minus = ui.text("−", 16, () -> ui.ink, true);
-        minus.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
-        minus.setOnClickListener(v -> { nudgeLyricOffset(track, -500); refreshOffset.run(); });
         TextView plus = ui.text("+", 16, () -> ui.ink, true);
-        plus.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4));
-        plus.setOnClickListener(v -> { nudgeLyricOffset(track, 500); refreshOffset.run(); });
+        for (TextView b : new TextView[]{minus, plus}) {
+            b.setGravity(Gravity.CENTER);
+            b.setMinWidth(ui.dp(40));
+            b.setMinHeight(ui.dp(40));
+        }
+        ui.tappable(minus, "Lyrics earlier", .85f, () -> { nudgeLyricOffset(track, -500); refreshOffset.run(); });
+        ui.tappable(plus, "Lyrics later", .85f, () -> { nudgeLyricOffset(track, 500); refreshOffset.run(); });
         offsetLabel.setOnClickListener(v -> { ui.prefs.edit().remove("lyric_offset_" + track).apply(); refreshOffset.run(); });
         nudge.addView(minus);
         nudge.addView(offsetLabel);

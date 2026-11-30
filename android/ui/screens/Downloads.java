@@ -281,8 +281,7 @@ final class Downloads {
             words.addView(meter, mp);
             line.addView(words, ui.weight());
             line.addView(ui.iconButton(ui.icon("close", () -> ui.inkDim), "Remove download", () -> confirmRemoveDownload(uri, name, d[0] == DL_DONE)), ui.lp(ui.dp(40), ui.dp(40)));
-            line.setClickable(true);
-            line.setOnClickListener(v -> {
+            ui.tappable(line, name, .98f, () -> {
                 if (d[0] == DL_ERROR) ui.submit(SpatchUi.PLAYLISTS, () -> SpatchUi.nativeDownload(uri, 0, null));
                 else ui.open(entry);
             });
