@@ -164,6 +164,9 @@ public final class SpatchUi extends FrameLayout {
     final android.content.SharedPreferences prefs;
     final android.graphics.Rect inset = new android.graphics.Rect();
     private android.graphics.Rect pendingInsets;
+
+    /** The screen's edges as they are now, including a change still waiting for the screen to rebuild. */
+    android.graphics.Rect latestInsets() { return pendingInsets != null ? pendingInsets : inset; }
     private final Set<String> loading = new HashSet<>();
     final java.util.Map<String, Long> failed = new java.util.HashMap<>();
 
@@ -290,6 +293,8 @@ public final class SpatchUi extends FrameLayout {
             }
             if (!next.equals(inset)) {
                 pendingInsets = next;
+                // The open player takes the new edges now (turning the phone); everything else rebuilds once it closes.
+                if (playerOpen) playerScreen.fitInsets(next);
                 applyPendingInsets();
             } else pendingInsets = null;
             // The keyboard draws over Spatch rather than resizing it, so results keep clear of it by padding.

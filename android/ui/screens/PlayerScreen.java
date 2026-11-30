@@ -195,6 +195,26 @@ final class PlayerScreen {
         ui.player.postDelayed(idleHide, 5000);
     }
 
+    /** The player's columns, padded clear of the screen's edges by `fitInsets`. */
+    private LinearLayout playerCol, playerSide;
+
+    /**
+     * Pads the player clear of the screen's edges. Called when it is built, and again when the edges change while it
+     * is open (turning the phone), since the rest of the screen only rebuilds once the player closes.
+     */
+    void fitInsets(android.graphics.Rect inset) {
+        if (playerCol == null) return;
+        if (playerSide != null) {
+            // The same layout whichever way the phone is turned: both sides clear the camera hole equally, and the
+            // status bar this screen hides takes no room.
+            int side = Math.max(inset.left, inset.right);
+            playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + inset.bottom);
+            playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + inset.bottom);
+        } else {
+            playerCol.setPadding(ui.dp(18) + inset.left, ui.dp(10) + Math.max(inset.top, ui.dp(28)), ui.dp(18) + inset.right, ui.dp(14) + inset.bottom);
+        }
+    }
+
     private void buildPlayer() {
         idleHidden = false;
         ui.player = new FrameLayout(ui.activity) {
@@ -231,20 +251,17 @@ final class PlayerScreen {
                 }
             }
             // Cover, title and controls on the left; the lyrics, with the top buttons above them, take the right.
-            // The same layout whichever way the phone is turned: both sides clear the camera hole equally, and the
-            // status bar this screen hides takes no room (its inset may still be counted when the player opens).
-            int side = Math.max(ui.inset.left, ui.inset.right);
-            col.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + ui.inset.bottom);
             LinearLayout split = ui.row();
             split.addView(col, new LinearLayout.LayoutParams(0, -1, 1f));
             sideColumn = ui.column();
-            sideColumn.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + ui.inset.bottom);
             split.addView(sideColumn, new LinearLayout.LayoutParams(0, -1, 1.15f));
             ui.player.addView(split, new FrameLayout.LayoutParams(-1, -1));
         } else {
-            col.setPadding(ui.dp(18) + ui.inset.left, ui.dp(10) + Math.max(ui.inset.top, ui.dp(28)), ui.dp(18) + ui.inset.right, ui.dp(14) + ui.inset.bottom);
             ui.player.addView(col, new FrameLayout.LayoutParams(-1, -1));
         }
+        playerCol = col;
+        playerSide = sideColumn;
+        fitInsets(ui.latestInsets());
 
         LinearLayout top = ui.row();
         top.addView(ui.iconButton(ui.icon("down", () -> ui.ink), "Close player", ui::back), ui.lp(ui.dp(48), ui.dp(48)));
