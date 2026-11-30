@@ -483,6 +483,15 @@ final class LyricsView {
                     LinearLayout.LayoutParams at = ui.fill(-2);
                     if (synced) at.bottomMargin = ui.dp(14);
                     lines.addView(views[i], at);
+                    // Holding a line offers it, with the line after, as a card to share.
+                    final int held = i;
+                    views[i].setOnLongClickListener(v -> {
+                        if (found.words[held].trim().isEmpty()) return false;
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                        String next = held + 1 < found.words.length ? found.words[held + 1].trim() : "";
+                        LyricCard.offer(ui, next.isEmpty() ? new String[]{found.words[held]} : new String[]{found.words[held], next});
+                        return true;
+                    });
                     final long start = found.starts[i];
                     if (synced) {
                         views[i].setPivotX(0);
