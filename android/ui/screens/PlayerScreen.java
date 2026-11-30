@@ -838,9 +838,22 @@ final class PlayerScreen {
 
     /** Rotation is opt-in: off locks portrait while on unlocks full landscape rotation. */
     void applyRotation() {
-        ui.activity.setRequestedOrientation(ui.pref("rotate", false)
+        int orientation = ui.pref("rotate", false)
             ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        // Spotify's main activity overrides setRequestedOrientation to do nothing (only its page-property observer may
+        // turn the screen), so a plain call was ignored and the app always rotated. Its own route, r(int), reaches the
+        // real one (refs/notes/symbols.md, 9.2.0.2053); anywhere else, the plain call works.
+        if ("com.spotify.music.SpotifyMainActivity".equals(ui.activity.getClass().getName())) {
+            try {
+                java.lang.reflect.Method own = ui.activity.getClass().getMethod("r", int.class);
+                own.invoke(ui.activity, orientation);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                android.util.Log.w("SpatchUi", "Couldn't set the orientation through Spotify's own route", e);
+            }
+        }
+        ui.activity.setRequestedOrientation(orientation);
     }
 
     void openQueue() {
