@@ -272,7 +272,7 @@ final class ProfileScreen {
             tile.addView(number);
             tile.addView(ui.text(totals[i][1], 13, () -> ui.ink, true));
             tile.addView(ui.text(totals[i][2], 12, () -> ui.inkDim, false));
-            countUp(number, Integer.parseInt(totals[i][0]), i * 90);
+            countUp(number, PlaylistScreen.parseInt(totals[i][0]), i * 90);
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, -2, 1);
             if (i > 0) at.leftMargin = ui.dp(10);
             tiles.addView(tile, at);
@@ -281,14 +281,15 @@ final class ProfileScreen {
         TextView story = ui.pill("Play your week", () -> WeekStory.open(ui, s));
         ((LinearLayout.LayoutParams) story.getLayoutParams()).gravity = android.view.Gravity.CENTER_HORIZONTAL;
         box.addView(story);
-        int at = 4, songs = Integer.parseInt(s[at++]);
+        // Counts are clamped to what the array holds, so a short reply can't index past its end.
+        int at = 4, songs = Math.max(0, Math.min(PlaylistScreen.parseInt(s[at++]), (s.length - at) / 5));
         if (songs > 0) {
             LinearLayout card = ui.settingsScreen.card(box, "On repeat");
             java.util.List<String> uris = new java.util.ArrayList<>();
             for (int i = 0; i < songs; i++) uris.add(s[at + i * 5]);
             for (int i = 0; i < songs; i++, at += 5) {
                 String uri = s[at], title = s[at + 1], artist = s[at + 2], image = s[at + 3];
-                int plays = Integer.parseInt(s[at + 4]);
+                int plays = PlaylistScreen.parseInt(s[at + 4]);
                 LinearLayout line = ui.row();
                 line.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 line.setPadding(ui.dp(14), ui.dp(8), ui.dp(18), ui.dp(8));
@@ -325,12 +326,12 @@ final class ProfileScreen {
                 card.addView(all, ui.lp(-2, -2));
             }
         }
-        int artists = at < s.length ? Integer.parseInt(s[at++]) : 0;
+        int artists = at < s.length ? Math.max(0, Math.min(PlaylistScreen.parseInt(s[at++]), (s.length - at) / 2)) : 0;
         if (artists > 0) {
             LinearLayout card = ui.settingsScreen.card(box, "Top artists");
-            int most = Math.max(1, Integer.parseInt(s[at + 1]));
+            int most = Math.max(1, PlaylistScreen.parseInt(s[at + 1]));
             for (int i = 0; i < artists; i++, at += 2) {
-                int plays = Integer.parseInt(s[at + 1]);
+                int plays = PlaylistScreen.parseInt(s[at + 1]);
                 LinearLayout entry = ui.column();
                 entry.setPadding(ui.dp(18), ui.dp(9), ui.dp(18), ui.dp(9));
                 LinearLayout words = ui.row();
@@ -361,7 +362,7 @@ final class ProfileScreen {
             float[] hours = new float[24];
             int peak = 0;
             for (int h = 0; h < 24; h++) {
-                hours[h] = Integer.parseInt(s[at + h]);
+                hours[h] = PlaylistScreen.parseInt(s[at + h]);
                 if (hours[h] > hours[peak]) peak = h;
             }
             if (hours[peak] > 0) {
@@ -391,6 +392,7 @@ final class ProfileScreen {
         private final String label;
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private float grown;
+        private android.animation.ValueAnimator growing;
 
         ListeningClock(float[] hours, int peak, String label) {
             super(ui.activity);
@@ -409,7 +411,13 @@ final class ProfileScreen {
             grow.setStartDelay(250);
             grow.setInterpolator(SpatchUi.EMPHASIZED);
             grow.addUpdateListener(a -> { grown = (float) a.getAnimatedValue(); invalidate(); });
+            growing = grow;
             grow.start();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (growing != null) growing.cancel();
+            super.onDetachedFromWindow();
         }
 
         @Override protected void onDraw(android.graphics.Canvas c) {
@@ -446,6 +454,14 @@ final class ProfileScreen {
         }
     }
 
+    /** Stops `animator` if `view` leaves the screen first. */
+    static void stopWhenGone(View view, android.animation.Animator animator) {
+        view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) { animator.cancel(); v.removeOnAttachStateChangeListener(this); }
+        });
+    }
+
     /** Counts a big number up from zero, quickly, so the totals land with a little flourish. */
     private void countUp(TextView number, int to, long delay) {
         if (!ui.motion() || to <= 0) { number.setText(String.valueOf(to)); return; }
@@ -454,6 +470,7 @@ final class ProfileScreen {
         count.setStartDelay(delay);
         count.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
         count.addUpdateListener(a -> number.setText(String.valueOf(a.getAnimatedValue())));
+        stopWhenGone(number, count);
         count.start();
     }
 }

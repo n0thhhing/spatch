@@ -339,8 +339,8 @@ final class HomeScreen {
     private static List<MediaEntry> repeatFromLog(String[] s) {
         List<MediaEntry> songs = new ArrayList<>();
         if (s == null || s.length < 5) return songs;
-        for (int i = 0, at = 5, n = Integer.parseInt(s[4]); i < n; i++, at += 5) {
-            if (Integer.parseInt(s[at + 4]) >= 2) songs.add(new MediaEntry(s[at + 1], s[at + 2], s[at], s[at + 3], -1));
+        for (int i = 0, at = 5, n = Math.min(PlaylistScreen.parseInt(s[4]), (s.length - 5) / 5); i < n; i++, at += 5) {
+            if (PlaylistScreen.parseInt(s[at + 4]) >= 2) songs.add(new MediaEntry(s[at + 1], s[at + 2], s[at], s[at + 3], -1));
         }
         // A shelf of one or two looks like a mistake; wait until there's a pattern.
         return songs.size() >= 3 ? songs : new ArrayList<>();
