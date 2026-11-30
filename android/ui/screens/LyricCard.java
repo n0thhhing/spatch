@@ -26,8 +26,20 @@ final class LyricCard {
 
     private LyricCard() {}
 
-    /** Shows the card in a sheet with Share and Copy. */
-    static void offer(SpatchUi ui, String[] lines) {
+    /** The most lines one card takes; past that the text would be too small to read in a story. */
+    static final int MOST_LINES = 4;
+
+    /**
+     * Shows a card of up to `count` lines of `all`, starting at `from` (blank lines skipped), in a sheet with Share,
+     * Copy, and a line more or fewer.
+     */
+    static void offer(SpatchUi ui, String[] all, int from, int count) {
+        java.util.List<String> picked = new java.util.ArrayList<>();
+        int next = from;
+        for (; next < all.length && picked.size() < count; next++) if (!all[next].trim().isEmpty()) picked.add(all[next]);
+        boolean more = false;
+        for (int i = next; i < all.length && !more; i++) more = !all[i].trim().isEmpty();
+        String[] lines = picked.toArray(new String[0]);
         String text = String.join("\n", lines).trim();
         if (text.isEmpty()) return;
         Bitmap card = draw(ui, lines, ui.title, ui.artist, ui.art(ui.image, 440));
@@ -38,17 +50,19 @@ final class LyricCard {
         preview.setPadding(ui.dp(40), ui.dp(4), ui.dp(40), ui.dp(8));
         preview.setOutlineProvider(null);
         ui.sheetExtra = preview;
+        java.util.List<String> options = new java.util.ArrayList<>();
+        java.util.List<Runnable> actions = new java.util.ArrayList<>();
         // Saving into the photo store without a permission needs Android 10; before that the lines can still be copied.
-        boolean canSave = android.os.Build.VERSION.SDK_INT >= 29;
-        String[] options = canSave ? new String[]{"Share as image", "Copy lines"} : new String[]{"Copy lines"};
-        ui.sheet("Share lyrics", ui.title, options, pick -> {
-            if (canSave && pick == 0) share(ui, card, "lyrics");
-            else {
-                android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lyrics", text + "\n— " + ui.title + ", " + ui.artist));
-                ui.toast("Lyrics copied");
-            }
+        if (android.os.Build.VERSION.SDK_INT >= 29) { options.add("Share as image"); actions.add(() -> share(ui, card, "lyrics")); }
+        if (more && lines.length < MOST_LINES) { options.add("Add the next line"); actions.add(() -> ui.post(() -> offer(ui, all, from, lines.length + 1))); }
+        if (lines.length > 1) { options.add("One line fewer"); actions.add(() -> ui.post(() -> offer(ui, all, from, lines.length - 1))); }
+        options.add("Copy lines");
+        actions.add(() -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Lyrics", text + "\n— " + ui.title + ", " + ui.artist));
+            ui.toast("Lyrics copied");
         });
+        ui.sheet("Share lyrics", ui.title, options.toArray(new String[0]), pick -> actions.get(pick).run());
     }
 
     static Bitmap draw(SpatchUi ui, String[] lines, String title, String artist, Bitmap cover) {

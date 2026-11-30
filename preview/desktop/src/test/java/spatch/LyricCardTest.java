@@ -33,9 +33,20 @@ public class LyricCardTest {
         String longLine = "This line goes on and on and on, far longer than any lyric should, just to see the card make room for it all";
         Bitmap crowded = LyricCard.draw(ui, new String[]{longLine, longLine, longLine}, "Glasshouse", "Northbound", null);
         assertNotNull(crowded);
-        LyricCard.offer(ui, new String[]{"Each line lights as it is sung"});
+        LyricCard.offer(ui, new String[]{"Each line lights as it is sung", "", "The column glides", "Tap a line"}, 0, 1);
         ShadowLooper.idleMainLooper();
         assertNotNull("The share sheet opens", Reflect.get(ui, "sheetClose"));
+        assertNotNull("More lines can be added", text(ui, "Add the next line"));
+        assertNull("One line can't lose one", text(ui, "One line fewer"));
         activity.finish();
+    }
+
+    private static android.view.View text(android.view.View view, String label) {
+        if (view instanceof android.widget.TextView && label.contentEquals(((android.widget.TextView) view).getText())) return view;
+        if (view instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
+            android.view.View found = text(((ViewGroup) view).getChildAt(i), label);
+            if (found != null) return found;
+        }
+        return null;
     }
 }

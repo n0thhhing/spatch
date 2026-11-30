@@ -416,8 +416,7 @@ final class LyricsView {
             int at = l == null ? -1 : Math.max(0, sharingLine);
             while (l != null && at < l.words.length && l.words[at].trim().isEmpty()) at++;
             if (l == null || at >= l.words.length) { ui.toast("Hold a line to share it"); return; }
-            String next = at + 1 < l.words.length ? l.words[at + 1].trim() : "";
-            LyricCard.offer(ui, next.isEmpty() ? new String[]{l.words[at]} : new String[]{l.words[at], next});
+            LyricCard.offer(ui, l.words, at, 2);
         }), ui.lp(ui.dp(48), ui.dp(48)));
         body.addView(header, ui.fill(ui.dp(64)));
         FrameLayout host = new FrameLayout(ui.activity);
@@ -501,8 +500,7 @@ final class LyricsView {
                     views[i].setOnLongClickListener(v -> {
                         if (found.words[held].trim().isEmpty()) return false;
                         v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                        String next = held + 1 < found.words.length ? found.words[held + 1].trim() : "";
-                        LyricCard.offer(ui, next.isEmpty() ? new String[]{found.words[held]} : new String[]{found.words[held], next});
+                        LyricCard.offer(ui, found.words, held, 2);
                         return true;
                     });
                     final long start = found.starts[i];
