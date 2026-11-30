@@ -147,7 +147,7 @@ final class WeekStory extends FrameLayout {
         if (at + 24 <= s.length) {
             int peak = 0;
             for (int h = 1; h < 24; h++) if (Integer.parseInt(s[at + h]) > Integer.parseInt(s[at + peak])) peak = h;
-            String kind = peak < 5 ? "a night owl" : peak < 11 ? "an early bird" : peak < 17 ? "an afternoon listener" : peak < 21 ? "an evening listener" : "a night owl";
+            String kind = listener(peak);
             String when = peak == 0 ? "midnight" : peak == 12 ? "noon" : (peak % 12) + (peak < 12 ? " AM" : " PM");
             cards.add(card("You're", kind, "Most of your listening lands around " + when, null));
         }
@@ -237,6 +237,11 @@ final class WeekStory extends FrameLayout {
         words.setColor(0x99ffffff);
         c.drawText("Spatch", pad, h - pad, words);
         return out;
+    }
+
+    /** What kind of listener the busiest hour makes you, as "a night owl" and so on. */
+    static String listener(int peakHour) {
+        return peakHour < 5 ? "a night owl" : peakHour < 11 ? "an early bird" : peakHour < 17 ? "an afternoon listener" : peakHour < 21 ? "an evening listener" : "a night owl";
     }
 
     private LinearLayout column() {

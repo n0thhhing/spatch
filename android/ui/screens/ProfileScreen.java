@@ -348,7 +348,8 @@ final class ProfileScreen {
                 LinearLayout card = ui.settingsScreen.card(box, "When you listen");
                 String label = hourName(peak);
                 card.addView(new ListeningClock(hours, peak, label), ui.fill(ui.dp(230)));
-                TextView note = ui.text("You listen most around " + label + ", over the last four weeks", 13, () -> ui.inkDim, false);
+                String kind = WeekStory.listener(peak);
+                TextView note = ui.text("You're " + kind + ": most of your listening lands around " + label, 13, () -> ui.inkDim, false);
                 note.setGravity(android.view.Gravity.CENTER);
                 note.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(12));
                 card.addView(note, ui.fill(-2));
