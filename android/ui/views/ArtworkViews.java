@@ -596,9 +596,12 @@ final class ArtworkViews {
     }
 
     /** The art in a circle, turning slowly, inside a sweep-coloured ring with bars radiating from it. */
-    /** Visualizer response (Calm, Normal, Lively, Decibels): how hard the bars answer, and how fast they rise and fall (s). */
+    /**
+     * Visualizer response (Calm, Normal, Lively, Decibels): how hard the bars answer, and how fast they rise and fall
+     * (s). Rust has already eased the levels, so only Calm adds much on the way up; more would show each hit late.
+     */
     private static final float[] ENERGY_GAIN = {.85f, 1.12f, 1f, 1f}, ENERGY_CURVE = {1.35f, 1.1f, 1f, 1f},
-        ENERGY_RISE = {.05f, .016f, .012f, .016f}, ENERGY_FALL = {.12f, .045f, .045f, .045f};
+        ENERGY_RISE = {.03f, .004f, .003f, .003f}, ENERGY_FALL = {.12f, .045f, .045f, .045f};
 
     final class Disc extends View {
         String url = "";
