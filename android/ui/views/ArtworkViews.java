@@ -51,6 +51,11 @@ final class ArtworkViews {
         private int phC1, phC2;
         /** Mini player and hero: a new cover fades in over the old one instead of replacing it. */
         boolean crossfade;
+        /** Mini player: the round cover eases into a soft twelve-lobed cookie while music plays, turning with the song. */
+        boolean cookieWhilePlaying;
+        private float[] cookie;
+        private float cookieMix;
+        private final Path coverPath = new Path();
         private boolean waiting;
         private long shownAt;
         private Bitmap shownBitmap, previousBitmap;
@@ -87,9 +92,25 @@ final class ArtworkViews {
             shader.setLocalMatrix(crop);
             paint.setShader(shader);
             paint.setAlpha(alpha);
-            c.drawRoundRect(box, radius, radius, paint);
+            fill(c, radius);
             paint.setAlpha(255);
             paint.setShader(null);
+        }
+
+        /** Fills the art's shape with the paint as set: its rounded box, or the cookie while one is showing. */
+        private void fill(Canvas c, float radius) {
+            if (cookieMix <= .001f || cookie == null) { c.drawRoundRect(box, radius, radius, paint); return; }
+            float cx = box.centerX(), cy = box.centerY(), rad = Math.min(box.width(), box.height()) / 2f;
+            double turn = ui.shownProgress() * Math.PI * 2;
+            coverPath.rewind();
+            for (int i = 0; i < 144; i++) {
+                float r = rad * (1f + (cookie[i] - 1f) * cookieMix);
+                double a = i / 144.0 * Math.PI * 2 + turn;
+                float x = cx + (float) Math.cos(a) * r, y = cy + (float) Math.sin(a) * r;
+                if (i == 0) coverPath.moveTo(x, y); else coverPath.lineTo(x, y);
+            }
+            coverPath.close();
+            c.drawPath(coverPath, paint);
         }
 
         private LinearGradient shimmerShader;
@@ -117,6 +138,21 @@ final class ArtworkViews {
             box.set(pad, pad, w - pad, h - pad);
             float r = shapeKind == CIRCLE ? Math.min(box.width(), box.height()) / 2 : shapeKind == WIDE ? 0 : ui.dp(16);
             long now = SystemClock.uptimeMillis();
+            if (cookieWhilePlaying) {
+                if (cookie == null) {
+                    float[] g = SpatchUi.nativeGeometry("morph13");
+                    if (g != null && g.length == 288) {
+                        cookie = new float[144];
+                        for (int i = 0; i < 144; i++) cookie[i] = (float) Math.hypot(g[2 * i], g[2 * i + 1]);
+                    }
+                }
+                float target = ui.playing ? 1f : 0f;
+                if (!ui.motion() || Math.abs(target - cookieMix) < .004f) cookieMix = target;
+                else {
+                    cookieMix += (target - cookieMix) * .14f;
+                    if (isShown()) postInvalidateOnAnimation();
+                }
+            }
             Bitmap b = ui.art(url, w > ui.dp(200) || h > ui.dp(190) ? 440 : 180);
             if (b == null) b = ui.art(url, 180);
             if (b != null && !url.isEmpty() && url.equals(ui.image) && (ui.lastCover == null || !url.equals(ui.lastCoverUrl) || b.getWidth() >= ui.lastCover.getWidth())) {
@@ -144,7 +180,7 @@ final class ArtworkViews {
             } else previousBitmap = null;
             if (b == null || (previousBitmap == null && shownAt != 0 && now - shownAt < 320)) {
                 paint.setShader(placeholderShader(w, h, ui.surfHi, ui.surf));
-                c.drawRoundRect(box, r, r, paint);
+                fill(c, r);
                 paint.setShader(null);
             }
             if (b == null && heart) {

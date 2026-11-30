@@ -129,6 +129,7 @@ final class Dock {
         dockPill(mini, 30, () -> SpatchUi.blend(ui.surfHi, ui.accent, .12f));
         ui.mArt = ui.artwork.new Art(Art.CIRCLE, true);
         ui.mArt.crossfade = true;
+        ui.mArt.cookieWhilePlaying = true;
         mini.addView(ui.mArt, ui.lp(ui.dp(46), ui.dp(46)));
         LinearLayout words = ui.column();
         words.setPadding(ui.dp(11), 0, ui.dp(6), 0);
