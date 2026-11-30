@@ -332,6 +332,83 @@ final class ProfileScreen {
                 card.addView(entry, ui.fill(-2));
             }
         }
+        if (at + 24 <= s.length) {
+            float[] hours = new float[24];
+            int peak = 0;
+            for (int h = 0; h < 24; h++) {
+                hours[h] = Integer.parseInt(s[at + h]);
+                if (hours[h] > hours[peak]) peak = h;
+            }
+            if (hours[peak] > 0) {
+                LinearLayout card = ui.settingsScreen.card(box, "When you listen");
+                String label = hourName(peak);
+                card.addView(new ListeningClock(hours, peak, label), ui.fill(ui.dp(230)));
+                TextView note = ui.text("You listen most around " + label + ", over the last four weeks", 13, () -> ui.inkDim, false);
+                note.setGravity(android.view.Gravity.CENTER);
+                note.setPadding(ui.dp(18), 0, ui.dp(18), ui.dp(12));
+                card.addView(note, ui.fill(-2));
+            }
+        }
+    }
+
+    private static String hourName(int hour) {
+        return hour == 0 ? "midnight" : hour == 12 ? "noon" : (hour % 12) + (hour < 12 ? " AM" : " PM");
+    }
+
+    /**
+     * The day as a clock face: one bar per hour (midnight at the top, turning clockwise), as long as the minutes heard
+     * in it, the busiest hour in the accent colour. The bars grow out from the face when the card appears.
+     */
+    private final class ListeningClock extends View {
+        private final float[] hours;
+        private final int peak;
+        private final String label;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private float grown;
+
+        ListeningClock(float[] hours, int peak, String label) {
+            super(ui.activity);
+            this.hours = hours;
+            this.peak = peak;
+            this.label = label;
+            setContentDescription("Most listening around " + label);
+            grown = ui.motion() ? 0f : 1f;
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (grown >= 1f) return;
+            android.animation.ValueAnimator grow = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            grow.setDuration(900);
+            grow.setStartDelay(250);
+            grow.setInterpolator(SpatchUi.EMPHASIZED);
+            grow.addUpdateListener(a -> { grown = (float) a.getAnimatedValue(); invalidate(); });
+            grow.start();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f, outer = Math.min(cx, cy) - ui.dp(8), inner = outer * .42f;
+            float most = hours[peak];
+            paint.setStyle(android.graphics.Paint.Style.FILL);
+            paint.setColor(SpatchUi.blend(ui.surf, ui.accent, .12f));
+            c.drawCircle(cx, cy, inner - ui.dp(6), paint);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            paint.setStrokeWidth(ui.dp(7));
+            for (int h = 0; h < 24; h++) {
+                double a = -Math.PI / 2 + h / 24.0 * Math.PI * 2;
+                // Even a quiet hour shows a stub, so the face reads as a full day.
+                float reach = inner + ui.dp(4) + (outer - inner - ui.dp(4)) * (.04f + .96f * hours[h] / most) * grown;
+                paint.setColor(h == peak ? ui.accent : SpatchUi.blend(ui.surfHi, ui.accent, hours[h] > 0 ? .45f : .1f));
+                float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
+                c.drawLine(cx + cos * inner, cy + sin * inner, cx + cos * reach, cy + sin * reach, paint);
+            }
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            paint.setColor(ui.ink);
+            paint.setFakeBoldText(true);
+            paint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 18, getResources().getDisplayMetrics()));
+            c.drawText(label, cx, cy - (paint.ascent() + paint.descent()) / 2f, paint);
+            paint.setFakeBoldText(false);
+        }
     }
 
     /** Counts a big number up from zero, quickly, so the totals land with a little flourish. */

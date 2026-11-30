@@ -39,8 +39,9 @@ fn streak(days: &std::collections::BTreeSet<i64>, today: i64) -> i64 {
 }
 
 /// Minutes and plays in the last 7 days, the streak, all plays, then the top songs (count, then uri, title, artist,
-/// image, plays each) and the top artists (count, then name, plays each) of the last 28 days. `offset` is the phone's
-/// time zone offset in ms, so days break at local midnight.
+/// image, plays each), the top artists (count, then name, plays each) and the minutes heard in each local hour of the
+/// day (24 values), all over the last 28 days. `offset` is the phone's time zone offset in ms, so days break at local
+/// midnight.
 fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
     use std::collections::HashMap;
     let plays: Vec<&[String; FIELDS]> = log.as_chunks::<FIELDS>().0.iter().collect();
@@ -48,6 +49,7 @@ fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
     let mut days = std::collections::BTreeSet::new();
     let mut songs: HashMap<&str, (usize, i64, &[String; FIELDS])> = HashMap::new();
     let mut artists: HashMap<&str, (usize, i64)> = HashMap::new();
+    let mut hours = [0i64; 24];
     for play in &plays {
         let (Ok(at), Ok(listened)) = (play[0].parse::<i64>(), play[1].parse::<i64>()) else { continue };
         days.insert((at + offset).div_euclid(DAY));
@@ -56,6 +58,7 @@ fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
             week += 1;
         }
         if now - at <= 28 * DAY {
+            hours[((at + offset).rem_euclid(DAY) / 3_600_000) as usize] += listened;
             let song = songs.entry(play[2].as_str()).or_insert((0, at, play));
             song.0 += 1;
             if at >= song.1 { song.1 = at; song.2 = play; }
@@ -83,6 +86,7 @@ fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
     for (name, (count, _)) in &artists {
         out.extend([name.to_string(), count.to_string()]);
     }
+    out.extend(hours.iter().map(|ms| (ms / 60_000).to_string()));
     out
 }
 
@@ -127,6 +131,9 @@ mod tests {
         assert_eq!(&out[5..10], ["a", "Song a", "X", "", "3"]);
         let artists = 5 + 3 * 5;
         assert_eq!(&out[artists..artists + 3], ["3", "X", "4"], "each credited artist counts, X leads");
+        let hours = &out[out.len() - 24..];
+        assert_eq!(hours[12], "15", "every play in the four weeks started at noon");
+        assert_eq!(hours.iter().filter(|h| *h != "0").count(), 1);
     }
 
     #[test]

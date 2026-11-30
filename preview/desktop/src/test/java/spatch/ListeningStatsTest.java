@@ -41,11 +41,18 @@ public class ListeningStatsTest {
         ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
         assertNotNull("The page lists the songs on repeat", text(ui, "On repeat"));
         assertNotNull(text(ui, "Top artists"));
+        assertNotNull("The clock shows when the listening happened", text(ui, "When you listen"));
         Bitmap shot = Bitmap.createBitmap(ui.getWidth(), ui.getHeight(), Bitmap.Config.ARGB_8888);
         ui.draw(new Canvas(shot));
         File file = new File("build/reports/preview/listening.png");
         file.getParentFile().mkdirs();
         try (FileOutputStream out = new FileOutputStream(file)) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
+        android.widget.ScrollView scroll = (android.widget.ScrollView) Reflect.get(ui, "pageScroll");
+        scroll.scrollTo(0, text(ui, "When you listen").getTop());
+        ShadowLooper.idleMainLooper(2, java.util.concurrent.TimeUnit.SECONDS);
+        shot.eraseColor(0);
+        ui.draw(new Canvas(shot));
+        try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/listening-clock.png"))) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
         activity.finish();
     }
 
