@@ -590,7 +590,25 @@ final class ArtworkViews {
     /** Shape families for the Shapes style, as indexes into Rust's MORPHS: soft for quiet music, round lobes for
      * bass, points for bright music, and polygons in between. */
     private static final int MOOD_CALM = 0, MOOD_BASS = 1, MOOD_BRIGHT = 2, MOOD_MID = 3;
-    private static final int[][] MOODS = {{13, 11, 4}, {2, 6, 9, 0}, {5, 1, 12, 15}, {3, 10, 8, 14, 7}};
+    private static final int[][] MOODS = {{13, 11, 4, 8}, {2, 6, 9, 0}, {5, 1, 12, 15}, {3, 10, 14, 7}};
+
+    /**
+     * The Shapes family for the music right now, from quick averages (`now*`) against the song's own (`song*`): quieter
+     * than the song is calm; louder, or a shift towards the low end or the top, picks bass or bright; else mid.
+     */
+    static int shapeMood(float nowAll, float songAll, float nowLow, float songLow, float nowHigh, float songHigh) {
+        float energy = nowAll / Math.max(.02f, songAll);
+        float bass = (nowLow / Math.max(.01f, nowAll)) / Math.max(.05f, songLow / Math.max(.01f, songAll));
+        float bright = (nowHigh / Math.max(.01f, nowAll)) / Math.max(.05f, songHigh / Math.max(.01f, songAll));
+        if (energy < .78f) return MOOD_CALM;
+        if (energy > 1.12f || bass > 1.1f || bright > 1.1f) return bright > bass ? MOOD_BRIGHT : MOOD_BASS;
+        return MOOD_MID;
+    }
+
+    private static boolean inFamily(int[] family, int shape) {
+        for (int f : family) if (f == shape) return true;
+        return false;
+    }
 
     final class Disc extends View {
         String url = "";
@@ -626,9 +644,10 @@ final class ArtworkViews {
         private float morph = 1f, morphTurn;
         private long morphAt;
         private String morphUrl = "";
-        /** The Shapes style's sense of the music: slow averages of the low end, the top and everything. */
-        private float moodLow, moodHigh, moodAll;
-        private int wantedShape = -1;
+        /** The Shapes style's sense of the music: quick and song-long averages of the low end, the top and everything. */
+        private float nowLow, nowHigh, nowAll, songLow, songHigh, songAll;
+        private int shapeMood = MOOD_MID, kicks, familyStep;
+        private boolean kickHeld;
         private long wantedAt;
         private final android.graphics.Rect seen = new android.graphics.Rect();
 
@@ -854,33 +873,44 @@ final class ArtworkViews {
             if (shapes) {
                 // The music picks the shape: its character (quiet, bass-heavy, bright or in between) chooses a
                 // family, and the song chooses which shape of that family, so each song has its own look.
-                int mood = MOOD_MID;
+                // The music picks the shape. Each song is judged against itself (the last second against the last
+                // eight), so a drop, a breakdown or a bright chorus reads as a change whatever the song's loudness.
+                int mood = shapeMood;
+                boolean kicked = false;
                 if (live) {
                     float low = 0f, high = 0f, all = 0f;
                     for (int i = 0; i < 36; i++) { all += level[i]; if (i < 9) low += level[i]; if (i >= 24) high += level[i]; }
                     low /= 9f; high /= 12f; all /= 36f;
-                    // Slow averages, so a single hit can't flip the shape; only a change of passage does.
-                    float k = 1f - (float) Math.exp(-dt / 1.2f);
-                    moodLow += (low - moodLow) * k;
-                    moodHigh += (high - moodHigh) * k;
-                    moodAll += (all - moodAll) * k;
-                    mood = moodAll < .16f ? MOOD_CALM : moodHigh > moodLow * .8f ? MOOD_BRIGHT : moodLow > .42f ? MOOD_BASS : MOOD_MID;
+                    float quick = 1f - (float) Math.exp(-dt / .8f), slow = 1f - (float) Math.exp(-dt / 8f);
+                    nowLow += (low - nowLow) * quick; nowHigh += (high - nowHigh) * quick; nowAll += (all - nowAll) * quick;
+                    songLow += (low - songLow) * slow; songHigh += (high - songHigh) * slow; songAll += (all - songAll) * slow;
+                    mood = shapeMood(nowAll, songAll, nowLow, songLow, nowHigh, songHigh);
+                    // A kick counts once, as it rises.
+                    kicked = Audio.kick > .55f && !kickHeld;
+                    kickHeld = Audio.kick > .4f;
+                    if (kicked) kicks++;
                 }
-                int[] family = MOODS[mood];
-                int seed = url.hashCode() & 0x7fffffff;
-                int wanted = family[seed % family.length] % morphs.length;
                 boolean newSong = !url.equals(morphUrl);
                 morphUrl = url;
-                if (wanted != wantedShape) { wantedShape = wanted; wantedAt = now; }
-                // A new song changes at once; within a song the new family must hold for a moment, and then the
-                // change lands on a kick (or after a little longer without one).
-                long held = now - wantedAt;
-                boolean change = wanted != morphTo && (newSong || held > 1200 && (Audio.kick > .55f || held > 2600));
-                if (change) {
-                    morphFrom = morphTo;
-                    morphTo = wanted;
-                    morph = animate && morphAt != 0 ? 0f : 1f;
+                if (newSong) { kicks = 0; songLow = nowLow; songHigh = nowHigh; songAll = nowAll; }
+                if (mood != shapeMood) { shapeMood = mood; wantedAt = now; }
+                long held = now - wantedAt, since = now - morphAt;
+                int[] family = MOODS[shapeMood];
+                int seed = url.hashCode() & 0x7fffffff;
+                // A new family takes over once it has held for a moment, on the next kick; within a family the shape
+                // moves on every eight kicks (about two bars), never more often than every three seconds.
+                boolean familyChange = !inFamily(family, morphTo) && held > 800 && (kicked || held > 2400);
+                boolean step = live && inFamily(family, morphTo) && kicks >= 8 && kicked && since > 3000;
+                if (newSong || familyChange || step || morphAt == 0) {
+                    if (step || familyChange) familyStep++;
+                    int next = family[(seed + familyStep) % family.length] % morphs.length;
+                    if (next != morphTo || morphAt == 0) {
+                        morphFrom = morphTo;
+                        morphTo = next;
+                        morph = animate && morphAt != 0 ? 0f : 1f;
+                    }
                     morphAt = now;
+                    kicks = 0;
                 }
                 if (morph < 1f) morph = Math.min(1f, morph + dt / .45f);
                 // Bass gives the turning shape a push on top of the artwork's own spin.

@@ -31,8 +31,9 @@ Advanced EQ uses Android DynamicsProcessing with 64 bands for headphone correcti
 
 The **Visualizer** choice offers Bars, Ring, Off, Contour and Shapes, with a live preview under it. Shapes cuts the cover to Material 3 Expressive
 shapes (cookies, clovers, bursts, a flower, rounded polygons) chosen by the music: soft cookies for quiet passages,
-round lobes for bass-heavy ones, points for bright ones and polygons in between, with each song picking its own shape
-from the family. The shape changes only when the music's character does, landing on a kick; when the music can't be
+round lobes for bass-heavy ones, points for bright ones and polygons in between. Each song is judged against itself
+(the last second against the last eight), so drops, breakdowns and bright choruses switch the family whatever the
+song's loudness; within a family the shape moves on every eight kicks. Changes land on a kick; when the music can't be
 read, each song keeps one shape. The outline around it keeps its form and breathes with the bass. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
 outer glow; otherwise the cover is clipped to the same outline. The play button and empty-state badges use the same
 cookie shapes.
