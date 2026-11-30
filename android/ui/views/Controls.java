@@ -86,21 +86,29 @@ final class Controls {
      */
     void ripple(View row, View from) {
         if (!ui.motion() || row.getWidth() == 0) return;
-        float cx = from.getLeft() + from.getWidth() / 2f, cy = from.getTop() + from.getHeight() / 2f;
-        float reach = Math.max(cx, row.getWidth() - cx) + ui.dp(24);
+        // Drawn on the card rather than the row, so the first and last rows' ripples reach the card's own edges
+        // instead of stopping at its inner padding; clipped to the card's rounded outline and the row's band.
+        View host = row.getParent() instanceof android.view.ViewGroup ? (View) row.getParent() : row;
+        boolean onCard = host != row;
+        float ox = onCard ? row.getLeft() : 0, oy = onCard ? row.getTop() : 0;
+        float cx = ox + from.getLeft() + from.getWidth() / 2f, cy = oy + from.getTop() + from.getHeight() / 2f;
+        int index = onCard ? ((android.view.ViewGroup) host).indexOfChild(row) : 0, last = onCard ? ((android.view.ViewGroup) host).getChildCount() - 1 : 0;
+        float top = !onCard || index == 0 ? 0 : row.getTop(), bottom = !onCard || index == last ? host.getHeight() : row.getBottom();
+        float reach = Math.max(cx, host.getWidth() - cx) + ui.dp(24);
         int accent = ui.accent;
         float[] t = {0f};
         Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
         ring.setStyle(Paint.Style.STROKE);
         ring.setStrokeWidth(ui.dp(2));
-        // The card's rounded outline in the row's coordinates: a row at the top or bottom of its card would otherwise
-        // spill the ripple past the card's corners.
-        android.graphics.Path card = new android.graphics.Path();
-        if (row.getParent() instanceof View) {
-            View box = (View) row.getParent();
+        android.graphics.Path clip = new android.graphics.Path();
+        if (onCard) {
             float corner = ui.dp(26);
-            card.addRoundRect(-row.getLeft(), -row.getTop(), box.getWidth() - row.getLeft(), box.getHeight() - row.getTop(), corner, corner, android.graphics.Path.Direction.CW);
+            android.graphics.Path card = new android.graphics.Path();
+            card.addRoundRect(0, 0, host.getWidth(), host.getHeight(), corner, corner, android.graphics.Path.Direction.CW);
+            android.graphics.Path band = new android.graphics.Path();
+            band.addRect(0, top, host.getWidth(), bottom, android.graphics.Path.Direction.CW);
+            clip.op(card, band, android.graphics.Path.Op.INTERSECT);
         }
         android.graphics.drawable.Drawable wave = new android.graphics.drawable.Drawable() {
             @Override public void draw(Canvas c) {
@@ -108,7 +116,7 @@ final class Controls {
                 fill.setColor((accent & 0x00ffffff) | Math.round(0x30 * fade) << 24);
                 ring.setColor((accent & 0x00ffffff) | Math.round(0x90 * fade) << 24);
                 c.save();
-                if (!card.isEmpty()) c.clipPath(card);
+                if (!clip.isEmpty()) c.clipPath(clip);
                 c.drawCircle(cx, cy, r, fill);
                 c.drawCircle(cx, cy, r, ring);
                 c.restore();
@@ -117,14 +125,14 @@ final class Controls {
             @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
             @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
         };
-        wave.setBounds(0, 0, row.getWidth(), row.getHeight());
-        row.getOverlay().add(wave);
+        wave.setBounds(0, 0, host.getWidth(), host.getHeight());
+        host.getOverlay().add(wave);
         android.animation.ValueAnimator spread = android.animation.ValueAnimator.ofFloat(0f, 1f);
         spread.setDuration(620);
         spread.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
         spread.addUpdateListener(a -> { t[0] = (float) a.getAnimatedValue(); wave.invalidateSelf(); });
         spread.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator a) { row.getOverlay().remove(wave); }
+            @Override public void onAnimationEnd(android.animation.Animator a) { host.getOverlay().remove(wave); }
         });
         spread.start();
     }
