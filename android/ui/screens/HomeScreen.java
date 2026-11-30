@@ -352,14 +352,9 @@ final class HomeScreen {
         loadingRecent = true;
         boolean first = recentAt == 0 && recent.isEmpty();
         ui.submit(SpatchUi.PLAYLISTS, () -> {
-            if (first) {
-                String[] saved = unpackStrings(SpatchUi.nativeCached("recent"));
-                if (saved != null) ui.post(() -> {
-                    if (!recent.isEmpty()) return;
-                    recent = ui.entryList(saved);
-                    if ((ui.tab == SpatchUi.HOME || ui.tab == SpatchUi.STATS) && ui.playlist == null && ui.sheetClose == null) ui.showPage();
-                });
-            }
+            // Everything kept on the phone (last launch's recently played, and the play log's shelves) lands in one
+            // rebuild; Spotify's fresh answer may bring a second. Each rebuild cut short whatever Home was animating.
+            String[] saved = first ? unpackStrings(SpatchUi.nativeCached("recent")) : null;
             long wall = System.currentTimeMillis();
             String[] stats = unpackStrings(SpatchUi.nativePlayStats(wall, java.util.TimeZone.getDefault().getOffset(wall)));
             List<MediaEntry> repeat = repeatFromLog(stats);
@@ -369,12 +364,16 @@ final class HomeScreen {
             // Like On repeat, a shelf of one or two looks like a mistake.
             if (usual.size() < 3) usual.clear();
             ui.post(() -> {
+                boolean changed = false;
+                if (saved != null && recent.isEmpty()) { recent = ui.entryList(saved); changed = !recent.isEmpty(); }
                 boolean weekChanged = stats != null && stats.length > 0 && (weekStats == null || weekStats.length == 0 || !stats[0].equals(weekStats[0]));
                 weekStats = stats;
-                if (repeat.equals(onRepeat) && usual.equals(aroundNow) && !weekChanged) return;
-                onRepeat = repeat;
-                aroundNow = usual;
-                if (ui.tab == SpatchUi.HOME && ui.playlist == null && ui.sheetClose == null) ui.showPage();
+                if (!repeat.equals(onRepeat) || !usual.equals(aroundNow) || weekChanged) {
+                    onRepeat = repeat;
+                    aroundNow = usual;
+                    changed = true;
+                }
+                if (changed && (ui.tab == SpatchUi.HOME || ui.tab == SpatchUi.STATS) && ui.playlist == null && ui.sheetClose == null) ui.showPage();
             });
             byte[] freshBytes = SpatchUi.nativeRecent();
             if (freshBytes != null && freshBytes.length > 0) SpatchUi.nativeRemember("recent", freshBytes);
