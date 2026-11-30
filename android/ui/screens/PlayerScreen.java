@@ -258,6 +258,12 @@ final class PlayerScreen {
             split.addView(sideColumn, new LinearLayout.LayoutParams(0, -1, 1.15f));
             ui.player.addView(split, new FrameLayout.LayoutParams(-1, -1));
         } else {
+            // Upright again (turned back with the player open): the status bar the landscape player hid comes back
+            // now, or pages built meanwhile would lay out with no room for it and it would later cover their tops.
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.view.WindowInsetsController ic = ui.activity.getWindow().getInsetsController();
+                if (ic != null) ic.show(android.view.WindowInsets.Type.statusBars());
+            }
             ui.player.addView(col, new FrameLayout.LayoutParams(-1, -1));
         }
         playerCol = col;
