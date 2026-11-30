@@ -333,16 +333,37 @@ mod native_hook {
     static SLOTS: [StreamSlot; 8] = [const { StreamSlot::new() }; 8];
     static NEXT_SLOT: AtomicUsize = AtomicUsize::new(0);
 
+    static WAITING: AtomicBool = AtomicBool::new(false);
+
+    /// Spotify's audio library may not be loaded yet. Oboe looks its functions up once, at the first stream, so a
+    /// hook installed after playback has started never sees any audio. Keep trying for a minute in the background.
     pub fn install() {
-        if HOOKED.swap(true, Ordering::AcqRel) {
+        if try_install() || WAITING.swap(true, Ordering::AcqRel) {
             return;
+        }
+        std::thread::spawn(|| {
+            for _ in 0..1200 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                if try_install() {
+                    break;
+                }
+            }
+            WAITING.store(false, Ordering::Release);
+        });
+    }
+
+    fn try_install() -> bool {
+        if HOOKED.swap(true, Ordering::AcqRel) {
+            return true;
         }
         unsafe {
             dl_iterate_phdr(patch_phdr, std::ptr::null_mut());
         }
-        if REAL_DLSYM.load(Ordering::Acquire) == 0 {
+        let hooked = REAL_DLSYM.load(Ordering::Acquire) != 0;
+        if !hooked {
             HOOKED.store(false, Ordering::Release);
         }
+        hooked
     }
 
     fn reloc_ptr(base: usize, val: usize) -> usize {

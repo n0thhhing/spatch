@@ -821,7 +821,7 @@ final class ArtworkViews {
             boolean run = ui.playing && animate;
             boolean pulse = animate && ui.pref("cover_pulse", true);
             boolean audio = ui.pref("audio", true) && Audio.ready(ui.activity);
-            boolean live = run && audio && Audio.BANDS[0] + Audio.BANDS[8] > 0;
+            boolean live = run && audio && Audio.hearing();
             float targetBass = live && pulse ? (level[0] + level[1] + level[2] + level[3]) * .25f : 0f;
             if (!pulse) bassBreath = 0f;
             else {

@@ -387,7 +387,7 @@ final class Controls {
             paint.setColor(accentFill ? ui.accent : SpatchUi.blend(ui.surfHi, ui.accent, .5f));
             c.drawPath(path, paint);
             c.restore();
-            if (spinning && ui.motion() && isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
+            if (spinning && ui.motion() && isShown() && getWindowVisibility() == VISIBLE && !ui.behindPlayer(this)) postInvalidateOnAnimation();
         }
     }
 

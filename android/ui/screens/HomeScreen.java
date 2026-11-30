@@ -511,7 +511,7 @@ final class HomeScreen {
             boolean run = ui.playing && ui.motion();
             boolean audio = run && ui.pref("audio", true);
             if (audio) Audio.want();
-            boolean live = audio && Audio.ready(ui.activity) && (Audio.level > 0 || Audio.BANDS[0] + Audio.BANDS[8] > 0);
+            boolean live = audio && Audio.ready(ui.activity) && Audio.hearing();
             float t = now / 1000f;
             float peak = tides ? stepTides(run, live, t, dt) : stepWave(run, live, t, dt);
             if (peak < .004f) { lastFrame = 0; return; } // flat: nothing to draw, and no next frame asked for

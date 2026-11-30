@@ -600,9 +600,7 @@ final class PlaylistScreen {
         Icon modeIcon = ui.new Icon("shuffle", ui.inkDim);
         Icon modeSparkle = ui.new Icon("sparkle", ui.accent);
         shuffleBox.addView(modeIcon, new FrameLayout.LayoutParams(ui.dp(22), ui.dp(22), Gravity.CENTER));
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ui.dp(11), ui.dp(11), Gravity.TOP | Gravity.END);
-        sp.setMargins(0, ui.dp(8), ui.dp(7), 0);
-        shuffleBox.addView(modeSparkle, sp);
+        shuffleBox.addView(modeSparkle, new FrameLayout.LayoutParams(ui.dp(11), ui.dp(11), Gravity.CENTER));
         Runnable paintMode = () -> {
             boolean on = listShuffle > 0;
             shufRing.setColor(on ? SpatchUi.blend(ui.surfHi, ui.accent, .24f) : ui.surfHi);
@@ -610,7 +608,7 @@ final class PlaylistScreen {
             modeIcon.color = on ? ui.accent : ui.inkDim;
             modeIcon.invalidate();
             modeSparkle.color = ui.accent;
-            modeSparkle.setVisibility(listShuffle == 2 ? View.VISIBLE : View.GONE);
+            ui.smartMark(modeIcon, modeSparkle, listShuffle == 2);
             modeSparkle.invalidate();
         };
         ui.colored(shuffleBox, paintMode);

@@ -404,10 +404,8 @@ final class PlayerScreen {
         FrameLayout shuffleBox = new FrameLayout(ui.activity);
         shuffleBox.addView(ui.iconButton(ui.pShuffle, "Shuffle: off, on or Smart Shuffle", .90f, this::toggleShuffle), new FrameLayout.LayoutParams(-1, -1));
         ui.pSparkle = ui.new Icon("sparkle", ui.accent);
-        ui.colored(ui.pSparkle, () -> { ui.pSparkle.color = ui.accent; ui.pSparkle.setVisibility(ui.shuffle && ui.smartShuffle ? View.VISIBLE : View.GONE); ui.pSparkle.invalidate(); });
-        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(ui.dp(11), ui.dp(11), Gravity.TOP | Gravity.END);
-        sp.setMargins(0, ui.dp(11), ui.dp(9), 0);
-        shuffleBox.addView(ui.pSparkle, sp);
+        ui.colored(ui.pSparkle, () -> { ui.pSparkle.color = ui.accent; ui.smartMark(ui.pShuffle, ui.pSparkle, ui.shuffle && ui.smartShuffle); ui.pSparkle.invalidate(); });
+        shuffleBox.addView(ui.pSparkle, new FrameLayout.LayoutParams(ui.dp(11), ui.dp(11), Gravity.CENTER));
         boolean modes = ui.pref("player_modes", true);
         if (modes) controls.addView(shuffleBox, ui.lp(ui.dp(land ? 44 : 52), ui.dp(land ? 44 : 52)));
         View prevBtn = skip(holdToSeek(ui.iconButton(ui.icon("previous", () -> ui.ink), "Previous, hold to rewind", () -> {}), false), false);

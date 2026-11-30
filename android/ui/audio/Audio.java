@@ -1004,6 +1004,23 @@ public final class Audio {
     /** 48 log-spaced bands from 40 Hz to 16 kHz, 0..1; read by the spectrum ring. */
     static final float[] BANDS = new float[48];
 
+    private static volatile long heardAt;
+    private static long directAt;
+
+    /**
+     * Whether there is music to follow. Any band counts, not just the bass, and a quiet moment is bridged, so the
+     * visuals don't drop to their stand-in animation partway through a song.
+     */
+    static boolean hearing() {
+        return signal() || heardAt != 0 && SystemClock.uptimeMillis() - heardAt < 1500;
+    }
+
+    private static boolean signal() {
+        if (level > .02f) return true;
+        for (float band : BANDS) if (band > .02f) return true;
+        return false;
+    }
+
     private static android.os.Handler worker;
     private static volatile long wantedUntil;
     private static Visualizer visualizer;
@@ -1082,7 +1099,20 @@ public final class Audio {
 
     /** One capture; false clears stale levels and schedules a slower retry. */
     private static boolean sample(long now) {
-        if (directOn) return sampleDirect(now);
+        if (directOn) {
+            if (sampleDirect(now)) {
+                directAt = now;
+                // The direct tap is back, so the stand-in capture below can go.
+                if (visualizer != null) { visualizer.release(); visualizer = null; }
+                return true;
+            }
+            // Not every output reaches the direct tap. If the microphone permission is already there, Android's
+            // Visualizer covers the gap after a moment of nothing.
+            if (now - directAt < 1500 || context == null || !permitted(context) || session <= 0) {
+                say("Waiting for Spotify's audio");
+                return false;
+            }
+        }
         int id = session;
         if (context == null || !permitted(context)) { say("Needs the microphone permission"); return false; }
         if (id <= 0) { say("Waiting for Spotify to start playing"); return false; }
@@ -1106,6 +1136,7 @@ public final class Audio {
             if (visualizer.getWaveForm(wave) == 0) nativeWaveform(wave, dt);
             System.arraycopy(OUT, 0, BANDS, 0, BANDS.length);
             bass = OUT[48]; level = OUT[49]; kick = OUT[50];
+            if (signal()) heardAt = now;
             if (now - loggedAt > 3000) {
                 loggedAt = now;
                 android.util.Log.i("SpatchAudio", String.format(java.util.Locale.ROOT, "strongest band %.3f, reference %.3f", OUT[51], OUT[52]));
@@ -1128,12 +1159,12 @@ public final class Audio {
                 say("Reading Spotify's audio directly (Oboe)");
                 System.arraycopy(OUT, 0, BANDS, 0, BANDS.length);
                 bass = OUT[48]; level = OUT[49]; kick = OUT[50];
+                if (signal()) heardAt = now;
                 return true;
             }
         } catch (UnsatisfiedLinkError ignored) {
             // Preview or standalone build without libspatch_app.
         }
-        say("Waiting for Spotify's audio");
         return false;
     }
 
@@ -1152,6 +1183,7 @@ public final class Audio {
         }
         visualizer = null;
         sampled = 0;
+        heardAt = 0;
         try { nativeReset(); } catch (UnsatisfiedLinkError ignored) { /* the library isn't loaded yet */ }
     }
 }

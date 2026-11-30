@@ -2299,6 +2299,27 @@ public final class SpatchUi extends FrameLayout {
 
 
 
+    /**
+     * Smart Shuffle's sparkle on a shuffle icon. The arrows shrink into the lower left to give it the corner, since
+     * laid over the full-size icon it hid the upper arrowhead. Both views are centred in the same box.
+     */
+    void smartMark(Icon arrows, Icon sparkle, boolean smart) {
+        arrows.setScaleX(smart ? .82f : 1f);
+        arrows.setScaleY(smart ? .82f : 1f);
+        arrows.setTranslationX(smart ? -dp(2) : 0);
+        arrows.setTranslationY(smart ? dp(1.5f) : 0);
+        sparkle.setTranslationX(dp(7));
+        sparkle.setTranslationY(-dp(7));
+        sparkle.setVisibility(smart ? View.VISIBLE : View.GONE);
+    }
+
+    /** Whether the open player is drawn over `view`, so it need not animate. Views inside the player are not covered. */
+    boolean behindPlayer(View view) {
+        if (!playerOpen) return false;
+        for (Object at = view; at instanceof View; at = ((View) at).getParent()) if (at == player) return false;
+        return true;
+    }
+
     View iconButton(Icon icon, String label, Runnable action) {
         return iconButton(icon, label, .96f, action);
     }

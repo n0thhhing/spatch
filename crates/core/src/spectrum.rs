@@ -271,7 +271,7 @@ fn family_for(now: [f32; 3], song: [f32; 3]) -> usize {
 
 /// Chooses the Shapes style's shape from the music. Each song is judged against itself (the last second against the
 /// last eight), so a drop, a breakdown or a bright chorus changes the family whatever the song's loudness; within a
-/// family the shape moves on every eight kicks. Without audio to read, a song keeps one shape.
+/// family the shape moves on every eight kicks or eight seconds. Without audio to read, a song keeps one shape.
 pub struct ShapePicker {
     /// Quick and song-long averages of everything, the low end and the top.
     now: [f32; 3],
@@ -331,9 +331,11 @@ impl ShapePicker {
         let inside = self.shape.is_some_and(|s| members.contains(&s));
         let held = now_ms - self.family_at;
         // A new family takes over once it has held for a moment, on the next kick; within a family the shape moves on
-        // every eight kicks (about two bars), never more often than every three seconds.
+        // every eight kicks (about two bars), never more often than every three seconds. Many songs have few kicks
+        // strong enough to count, so it also moves on after eight seconds.
         let family_change = !inside && held > 800 && (kicked || held > 2400);
-        let next_in_family = bars.is_some() && inside && self.kicks >= 8 && kicked && now_ms - self.changed_at > 3000;
+        let since = now_ms - self.changed_at;
+        let next_in_family = bars.is_some() && inside && (self.kicks >= 8 && kicked && since > 3000 || since > 8000);
         if new_song || family_change || next_in_family || self.shape.is_none() {
             if family_change || next_in_family {
                 self.step += 1;
@@ -581,6 +583,18 @@ mod tests {
         }
         // 16 s at two kicks a second: a change every eight kicks (4 s), so about three or four.
         assert!((2..=5).contains(&changes), "{changes} changes");
+        // Music with no kicks at all still moves on, about every eight seconds.
+        let mut p = ShapePicker::new();
+        let mut last = p.step(Some(&bars), 0.0, 1, 0, 16.0, 16);
+        let mut changes = 0;
+        for f in 1..1600i64 {
+            let s = p.step(Some(&bars), 0.0, 1, f * 16, 16.0, 16);
+            if s != last {
+                changes += 1;
+                last = s;
+            }
+        }
+        assert_eq!(changes, 3, "25 s without a kick");
     }
 
     #[test]
