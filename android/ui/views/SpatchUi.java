@@ -1086,7 +1086,9 @@ public final class SpatchUi extends FrameLayout {
         libraryLoadedAt = now;
         submit(DATA, () -> {
             boolean changed = nativeRefreshLibrary();
-            post(() -> { refreshing = false; if (changed && playlist == null && sheetClose == null) showPage(); });
+            // Only the pages that show the library redraw for it, keeping their place; Search or another page
+            // rebuilt under you restarted its animations and lost its scroll.
+            post(() -> { refreshing = false; if (changed && (tab == HOME || tab == LIBRARY || tab == STATS)) showPageKeepingPlace(); });
         });
     }
 
