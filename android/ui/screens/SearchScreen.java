@@ -33,25 +33,31 @@ final class SearchScreen {
     ScrollView searchScroll;
     private LinearLayout searchResults;
     private android.widget.EditText searchField;
+    private View searchLoader;
 
     private final Runnable searchRun = () -> runSearch("", searchRequest);
 
-    private void scheduleSearch() {
+    private void scheduleSearch() { scheduleSearch(true); }
+
+    /** `render`: false when the caller rebuilds the page itself, which shows the new state once rather than twice. */
+    private void scheduleSearch(boolean render) {
         ui.removeCallbacks(searchRun);
         searchRequest++;
         // The old results stay until the new ones arrive (then they glide into place), so typing never blanks the list.
         if (searchQuery.trim().isEmpty()) searchHits = new String[0];
         catalogPage = catalogError = "";
         searchBusy = !searchQuery.trim().isEmpty();
-        renderSearch();
+        if (render) renderSearch();
         if (searchBusy) ui.postDelayed(searchRun, 300);
     }
 
     private void runSearch(String token, int id) {
         final String q = searchQuery.trim();
         final boolean online = catalogSearch;
+        // Already showing as busy (typing set it): drawing the same state again restarts the loader and its fade.
+        boolean wasBusy = searchBusy;
         searchBusy = true;
-        renderSearch();
+        if (!wasBusy || !token.isEmpty()) renderSearch();
         ui.submit(SpatchUi.PLAYLISTS, () -> {
             String[] found = null;
             String next = "", error = "";
@@ -130,7 +136,7 @@ final class SearchScreen {
 
         Pick searchIn = selected -> {
             catalogSearch = selected == 0;
-            scheduleSearch();
+            scheduleSearch(false);
             ui.showPage();
         };
 
@@ -228,7 +234,10 @@ final class SearchScreen {
         }
         if (searchHits.length < HIT_FIELDS) {
             if (searchBusy) {
-                box.addView(ui.controls.loader("Searching"), ui.fill(-2));
+                // One loader for the whole wait, so redrawing the list doesn't restart its animation.
+                if (searchLoader == null) { searchLoader = ui.controls.loader("Searching"); searchLoader.setTag("loader"); }
+                if (searchLoader.getParent() instanceof ViewGroup) ((ViewGroup) searchLoader.getParent()).removeView(searchLoader);
+                box.addView(searchLoader, ui.fill(-2));
                 return;
             }
             box.addView(ui.emptyState("search", "badge8", "Nothing found for “" + q + "”",
