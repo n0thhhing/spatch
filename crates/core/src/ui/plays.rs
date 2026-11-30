@@ -44,7 +44,7 @@ fn step(heard: &mut Option<Heard>, uri: &str, title: &str, artist: &str, image: 
         }
     }
     let mut out = None;
-    if heard.as_ref().map_or(true, |song| song.uri != uri) {
+    if heard.as_ref().is_none_or(|song| song.uri != uri) {
         if let Some(song) = heard.take().filter(|song| song.heard >= COUNTS_AFTER && song.heard != song.saved) {
             out = Some(song.play());
         }

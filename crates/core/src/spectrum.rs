@@ -304,9 +304,9 @@ impl ShapePicker {
             // The song's own average starts as quick as the other and slows to eight seconds as the song goes on, so
             // its first moments aren't mistaken for a drop.
             let slow = 1.0 - (-dt_ms / ((now_ms - self.song_at) as f32).clamp(800.0, 8000.0)).exp();
-            for k in 0..3 {
-                self.now[k] += (level[k] - self.now[k]) * quick;
-                self.song[k] += (level[k] - self.song[k]) * slow;
+            for (k, &lvl) in level.iter().enumerate() {
+                self.now[k] += (lvl - self.now[k]) * quick;
+                self.song[k] += (lvl - self.song[k]) * slow;
             }
             family = family_for(self.now, self.song);
             // A kick counts once, as it rises.
@@ -344,6 +344,12 @@ impl ShapePicker {
             self.kicks = 0;
         }
         self.shape.unwrap_or(0)
+    }
+}
+
+impl Default for ShapePicker {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
