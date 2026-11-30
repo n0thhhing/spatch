@@ -529,7 +529,7 @@ final class HomeScreen {
         }
 
         private float stepWave(boolean run, boolean live, float t, float dt) {
-            if (live) SpatchUi.nativeRing(WAVE_POINTS, false, targets);
+            if (live) SpatchUi.nativeRing(WAVE_POINTS, 0, targets);
             float peak = 0f;
             for (int i = 0; i < WAVE_POINTS; i++) {
                 // No audio to read: a slow swell that still reads as music, like the player's ring.

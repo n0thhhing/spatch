@@ -74,8 +74,8 @@ final class SettingsScreen {
             if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(look, "Material You widget", "The home-screen widget takes your wallpaper’s colours, like other widgets. Off uses the cover’s colours", "widget_material_you", true, false, SpatchWidget::styleChanged);
 
             LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
-            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes"}, "viz", 0, false);
-            ui.controls.choice(visuals, "Energy", new String[]{"Calm", "Normal", "Lively"}, "viz_energy", 1, false);
+            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes", "Scope"}, "viz", 0, false);
+            ui.controls.choice(visuals, "Response", new String[]{"Calm", "Normal", "Lively", "Decibels"}, "viz_energy", 1, false);
             // A small live copy of the player's cover, so each style can be seen as it is picked.
             ArtworkViews.Disc preview = ui.artwork.new Disc();
             preview.url = ui.image;

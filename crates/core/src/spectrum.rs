@@ -5,10 +5,12 @@
 
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JFloatArray};
-use jni::sys::{jboolean, jfloat, jint, jlong};
+use jni::sys::{jfloat, jint, jlong};
 use std::sync::Mutex;
 
 pub const BANDS: usize = 48;
+/// Points in the Scope style's waveform (per side of the ring, mirrored like the bars).
+pub const SCOPE: usize = 36;
 const MIN_REFERENCE: f32 = 0.05;
 const INITIAL_REFERENCE: f32 = 0.25;
 const KNEE: f32 = 1.8;
@@ -22,11 +24,17 @@ pub struct Analyzer {
     pub kick: f32,
     pub strongest: f32,
     pub reference: f32,
-    /// The Lively response, 0..1: each band tilted to sit level for typical music, against its own recent peak, with
-    /// what has just risen above its short average leading.
+    /// The Lively response, 0..1: the plain bands' shared-reference look with the top gently lifted, plus a punch for
+    /// whatever has just risen above its short average.
     pub lively: [f32; BANDS],
     lively_average: [f32; BANDS],
-    lively_peak: [f32; BANDS],
+    lively_reference: f32,
+    /// Each band in decibels (60 dB of range), the classic equalizer look where every band sits at a similar height.
+    pub decibels: [f32; BANDS],
+    /// The waveform for the Scope style: 36 points, 0..1 around 0.5, scaled by a slowly falling peak so quiet and loud
+    /// passages both fill the ring.
+    pub scope: [f32; SCOPE],
+    scope_peak: f32,
     average: f32,
     kick_at: i64,
 }
@@ -90,7 +98,10 @@ impl Analyzer {
             reference: INITIAL_REFERENCE,
             lively: [0.0; BANDS],
             lively_average: [0.0; BANDS],
-            lively_peak: [0.0; BANDS],
+            lively_reference: INITIAL_REFERENCE,
+            decibels: [0.0; BANDS],
+            scope: [0.5; SCOPE],
+            scope_peak: 0.05,
             average: 0.0,
             kick_at: 0,
         }
@@ -140,34 +151,50 @@ impl Analyzer {
     }
 
     fn step_lively(&mut self, amplitude: &[f32; BANDS], seconds: f32) {
-        let short = 1.0 - (-seconds / 0.35).exp();
-        let peak_fall = (-seconds / 2.5).exp();
-        let release = 1.0 - (-seconds / 0.06).exp();
+        let attack = 1.0 - (-seconds / 0.008).exp();
+        let release = 1.0 - (-seconds / 0.065).exp();
+        let short = 1.0 - (-seconds / 0.3).exp();
+        // About +1.5 dB an octave (level at 1 kHz): enough to give the top some height without flattening the mix.
+        let tilted: Vec<f32> = (0..BANDS).map(|i| amplitude[i] * (40.0 * 400f32.powf((i as f32 + 0.5) / BANDS as f32) / 1000.0).powf(0.25)).collect();
+        let strongest = tilted.iter().copied().fold(0.0, f32::max);
+        if strongest > 0.005 {
+            let target = strongest.max(MIN_REFERENCE);
+            let tc = if target > self.lively_reference { 0.35 } else { 3.0 };
+            self.lively_reference += (target - self.lively_reference) * (1.0 - (-seconds / tc).exp());
+        }
         for i in 0..BANDS {
-            // About +3 dB an octave (level at 1 kHz) lifts the top, which typical music leaves far below the bass.
-            let center = 40.0 * 400f32.powf((i as f32 + 0.5) / BANDS as f32);
-            let a = amplitude[i] * (center / 1000.0).sqrt();
-            let target = lively(a, self.lively_average[i], self.lively_peak[i]).min(1.0);
-            self.lively_average[i] += (a - self.lively_average[i]) * short;
-            self.lively_peak[i] = a.max(self.lively_peak[i] * peak_fall);
+            let target = lively(tilted[i], self.lively_average[i], self.lively_reference);
+            self.lively_average[i] += (tilted[i] - self.lively_average[i]) * short;
             let band = &mut self.lively[i];
-            if target > *band { *band = target } else { *band += (target - *band) * release }
+            *band += (target - *band) * if target > *band { attack } else { release };
+            // Decibels: 60 dB of range below full scale, eased like the plain bands.
+            let db = ((20.0 * amplitude[i].max(1e-6).log10() + 60.0) / 60.0).clamp(0.0, 1.0);
+            let shown = &mut self.decibels[i];
+            *shown += (db - *shown) * if db > *shown { attack } else { release };
+        }
+    }
+
+    /// The Scope style's waveform from the latest samples (-1..1).
+    pub fn set_wave(&mut self, samples: &[f32], seconds: f32) {
+        if samples.len() < SCOPE {
+            return;
+        }
+        let per = samples.len() / SCOPE;
+        let points: Vec<f32> = (0..SCOPE).map(|j| samples[j * per..(j + 1) * per].iter().sum::<f32>() / per as f32).collect();
+        let loudest = points.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        self.scope_peak = loudest.max(self.scope_peak * (-seconds / 2.0).exp()).max(0.02);
+        for (out, v) in self.scope.iter_mut().zip(points) {
+            *out = (0.5 + 0.5 * v / self.scope_peak).clamp(0.0, 1.0);
         }
     }
 }
 
-/// One band's Lively value: its level against its own recent peak (squared, so quiet moments sink and peaks stand
-/// out), plus how far it has just jumped above its short average. A steady band settles low; a hit, a swell or a band
-/// waking up leaps.
-pub fn lively(level: f32, average: f32, peak: f32) -> f32 {
-    // Below this a band is silence, not a quiet band worth lifting to full height.
-    const FLOOR: f32 = 0.004;
-    if level < FLOOR {
-        return 0.0;
-    }
-    let scale = peak.max(level).max(FLOOR * 4.0);
-    let norm = level / scale;
-    0.45 * norm * norm + 1.3 * (level - average).max(0.0) / scale
+/// One band's Lively value: the plain look (its level over the shared reference, through the same soft knee) plus a
+/// punch for how far it has just risen above its short average, so hits jump while the shape stays the music's.
+pub fn lively(level: f32, average: f32, reference: f32) -> f32 {
+    let relative = (level - 0.0001).max(0.0) / reference;
+    let plain = 1.0 - (-KNEE * relative.powf(0.85)).exp();
+    (plain + 0.6 * (level - average).max(0.0) / reference).min(1.0)
 }
 
 /// The FFT bins between two frequencies (Hz): (first, last), at least one bin.
@@ -244,18 +271,42 @@ pub extern "system" fn Java_spatch_Audio_nativeAnalyse(
     let _ = env.set_float_array_region(&out, 0, &values);
 }
 
+/// The Visualizer's waveform bytes (unsigned, 128 is silence), for the Scope style.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_Audio_nativeWaveform(env: JNIEnv, _: JClass, wave: JByteArray, dt_ms: jfloat) {
+    let Ok(len) = env.get_array_length(&wave) else { return };
+    let mut bytes = vec![0i8; len as usize];
+    if env.get_byte_array_region(&wave, 0, &mut bytes).is_err() {
+        return;
+    }
+    let samples: Vec<f32> = bytes.iter().map(|&b| (b as u8 as f32 - 128.0) / 128.0).collect();
+    ANALYZER.lock().unwrap().set_wave(&samples, dt_ms / 1000.0);
+}
+
+/// The Scope style's 36 waveform points (0..1, 0.5 is silence), written into `out`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativeScope(env: JNIEnv, _: JClass, out: JFloatArray) {
+    let points = ANALYZER.lock().unwrap().scope;
+    let _ = env.set_float_array_region(&out, 0, &points);
+}
+
+pub(crate) fn wave_into(samples: &[f32], dt_ms: f32) {
+    ANALYZER.lock().unwrap().set_wave(samples, dt_ms / 1000.0);
+}
+
 /// Back to silence and the starting reference, when capture stops.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_Audio_nativeReset(_: JNIEnv, _: JClass) {
     *ANALYZER.lock().unwrap() = Analyzer::new();
 }
 
-/// The ring's bars on one side (`per_side`), mapped from the latest bands (the Lively ones if `lively`); written into
-/// `out`.
+/// The ring's bars on one side (`per_side`), mapped from the latest bands: plain (0), Lively (1) or decibels (2);
+/// written into `out`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_spatch_SpatchUi_nativeRing(env: JNIEnv, _: JClass, per_side: jint, lively: jboolean, out: JFloatArray) {
+pub extern "system" fn Java_spatch_SpatchUi_nativeRing(env: JNIEnv, _: JClass, per_side: jint, response: jint, out: JFloatArray) {
     let analyzer = ANALYZER.lock().unwrap();
-    let bars = bass_expanded(if lively != 0 { &analyzer.lively } else { &analyzer.bands }, per_side.max(0) as usize);
+    let bands = match response { 1 => &analyzer.lively, 2 => &analyzer.decibels, _ => &analyzer.bands };
+    let bars = bass_expanded(bands, per_side.max(0) as usize);
     drop(analyzer);
     let _ = env.set_float_array_region(&out, 0, &bars);
 }
@@ -296,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn lively_lifts_the_treble_and_follows_change_not_level() {
+    fn lively_keeps_the_plain_shape_steady_and_punches_on_change() {
         let mut a = Analyzer::new();
         // A steady mix: strong bass, faint treble.
         let mut fft = tone(60.0, 100);
@@ -305,14 +356,45 @@ mod tests {
         for i in 0..200 {
             a.step(&Spectrum::from_bytes(&fft, 44_100.0), 16.0, i * 16);
         }
-        let held_bass = a.lively[3];
-        assert!(held_bass < 0.6, "a held bass note settles: {held_bass}");
-        // The treble rises sharply: its Lively band leaps, though it stays far quieter than the bass in plain bands.
-        fft[k * 2] = 30;
+        let treble = |b: &[f32; BANDS]| (36..BANDS).map(|i| b[i]).fold(0.0, f32::max);
+        // The same shape as the plain bands, bass on top, with the top lifted a little.
+        assert!(a.lively[3] > treble(&a.lively), "bass stays on top");
+        assert!(treble(&a.lively) > treble(&a.bands), "the top gets some height");
+        // Held steady, it holds still.
+        let before = a.lively;
         a.step(&Spectrum::from_bytes(&fft, 44_100.0), 16.0, 200 * 16);
-        let treble = (36..BANDS).map(|i| a.lively[i]).fold(0.0, f32::max);
-        assert!(treble > 0.9, "the treble leaps: {treble}");
-        assert!(a.bands[3] > (36..BANDS).map(|i| a.bands[i]).fold(0.0, f32::max), "plain bands keep the bass on top");
+        assert!(before.iter().zip(&a.lively).all(|(x, y)| (x - y).abs() < 0.01), "steady input, steady bars");
+        // A sudden treble rise punches above where the plain bands land.
+        fft[k * 2] = 30;
+        a.step(&Spectrum::from_bytes(&fft, 44_100.0), 16.0, 201 * 16);
+        assert!(treble(&a.lively) > treble(&a.bands) + 0.1, "{} vs {}", treble(&a.lively), treble(&a.bands));
+    }
+
+    #[test]
+    fn decibels_bring_quiet_bands_up_near_the_loud_ones() {
+        let mut a = Analyzer::new();
+        let mut fft = tone(60.0, 100);
+        let k = (8_000.0f32 * 1024.0 / 44_100.0).round() as usize;
+        fft[k * 2] = 6;
+        for i in 0..60 {
+            a.step(&Spectrum::from_bytes(&fft, 44_100.0), 16.0, i * 16);
+        }
+        let top = (36..BANDS).map(|i| a.decibels[i]).fold(0.0, f32::max);
+        assert!(top > 0.4 && a.decibels[3] > top, "treble {top}, bass {}", a.decibels[3]);
+    }
+
+    #[test]
+    fn the_scope_fills_its_band_at_any_volume() {
+        let mut a = Analyzer::new();
+        let quiet: Vec<f32> = (0..1024).map(|i| 0.02 * (2.0 * std::f32::consts::PI * i as f32 / 512.0).sin()).collect();
+        // The peak it scales by falls over a couple of seconds, so give it three.
+        for _ in 0..190 {
+            a.set_wave(&quiet, 0.016);
+        }
+        let swing = a.scope.iter().fold(0.0f32, |m, v| m.max((v - 0.5).abs()));
+        assert!(swing > 0.4, "a quiet wave still swings: {swing}");
+        a.set_wave(&[0.0; 1024], 0.016);
+        assert!(a.scope.iter().all(|v| (v - 0.5).abs() < 0.01), "silence is a circle");
     }
 
     #[test]

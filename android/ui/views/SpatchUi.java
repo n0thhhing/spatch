@@ -95,8 +95,10 @@ public final class SpatchUi extends FrameLayout {
     static native void nativeRemember(String key, byte[] packed);
     static native int[] nativePalette2(int seed, boolean hasSeed, int seed2, boolean hasSeed2, boolean dark);
     private static native int[] nativeSeedPair(int[] pixels);
-    /** One side of the ring from the latest bands; `lively` picks the Lively response over the plain one. */
-    static native void nativeRing(int perSide, boolean lively, float[] out);
+    /** One side of the ring from the latest bands: plain (0), Lively (1) or decibels (2). */
+    static native void nativeRing(int perSide, int response, float[] out);
+    /** The Scope style's 36 waveform points, 0..1 with 0.5 for silence. */
+    static native void nativeScope(float[] out);
     static native String[] nativeSpotifySettings();
     static native String nativeSetSpotifySetting(String key, int value);
     static native String nativeTransfer(String id);

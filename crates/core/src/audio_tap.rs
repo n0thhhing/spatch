@@ -205,6 +205,7 @@ pub extern "system" fn Java_spatch_Audio_nativeSampleDirect(
             rate_hz: rate.max(8_000) as f32,
         };
         let values = crate::spectrum::analyse_into(&spectrum, dt_ms, now_ms);
+        crate::spectrum::wave_into(&samples[LOW_N - FFT_N..], dt_ms);
         if env.set_float_array_region(&out, 0, &values).is_err() {
             return JNI_FALSE;
         }

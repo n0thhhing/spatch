@@ -1008,7 +1008,7 @@ public final class Audio {
     private static volatile long wantedUntil;
     private static Visualizer visualizer;
     private static int capturing;
-    private static byte[] fft;
+    private static byte[] fft, wave;
     private static long sampled, retryAt;
 
     /** On when the bars read Spotify's audio directly (the native Oboe tap) instead of an Android Visualizer, which needs the microphone permission. */
@@ -1095,12 +1095,15 @@ public final class Audio {
                 int size = Math.max(range[0], Math.min(1024, range[1]));
                 if (visualizer.setCaptureSize(size) != 0 || visualizer.setEnabled(true) != 0) throw new IllegalStateException();
                 fft = new byte[size];
+                wave = new byte[size];
             }
             if (visualizer.getFft(fft) != 0) throw new IllegalStateException();
             say("Listening to Spotify (audio session " + id + ")");
             float dt = sampled == 0 ? 16 : Math.min(100, now - sampled);
             sampled = now;
             nativeAnalyse(fft, visualizer.getSamplingRate() / 1000, dt, now, OUT);
+            // The waveform too, for the Scope style; the direct tap feeds it from its own samples.
+            if (visualizer.getWaveForm(wave) == 0) nativeWaveform(wave, dt);
             System.arraycopy(OUT, 0, BANDS, 0, BANDS.length);
             bass = OUT[48]; level = OUT[49]; kick = OUT[50];
             if (now - loggedAt > 3000) {
@@ -1138,6 +1141,7 @@ public final class Audio {
     private static native void nativeSetDirect(boolean on);
     private static native boolean nativeSampleDirect(float dtMs, long nowMs, float[] out);
     private static native void nativeAnalyse(byte[] fft, int rateHz, float dtMs, long nowMs, float[] out);
+    private static native void nativeWaveform(byte[] wave, float dtMs);
     private static native void nativeReset();
     private static final float[] OUT = new float[53];
     private static long loggedAt;

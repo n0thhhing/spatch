@@ -610,9 +610,9 @@ final class ArtworkViews {
         return false;
     }
 
-    /** Visualizer energy (Calm, Normal, Lively): how hard the bars answer, and how fast they rise and fall (s). */
-    private static final float[] ENERGY_GAIN = {.85f, 1.12f, 1f}, ENERGY_CURVE = {1.35f, 1.1f, 1f},
-        ENERGY_RISE = {.05f, .016f, .008f}, ENERGY_FALL = {.12f, .045f, .028f};
+    /** Visualizer response (Calm, Normal, Lively, Decibels): how hard the bars answer, and how fast they rise and fall (s). */
+    private static final float[] ENERGY_GAIN = {.85f, 1.12f, 1f, 1f}, ENERGY_CURVE = {1.35f, 1.1f, 1f, 1f},
+        ENERGY_RISE = {.05f, .016f, .012f, .016f}, ENERGY_FALL = {.12f, .045f, .045f, .045f};
 
 
     final class Disc extends View {
@@ -636,6 +636,8 @@ final class ArtworkViews {
         private long fadeAt, lastFrame;
         private float bassBreath;
         private final float[] level = new float[36], ringTargets = new float[36];
+        /** The Scope style's waveform: what Rust last read, the eased line drawn, and its points on screen. */
+        private final float[] scopeTargets = new float[36], scopeLevel = new float[36], scopeXy = new float[144];
         /** The Shapes style's Material outlines from Rust ("morph0", "morph1", ...), as the radius of each of 144 evenly spaced rays. */
         private final float[][] morphs;
         /** The outline this frame, between two shapes: its radii, their smallest, its size and turn (radians). */
@@ -666,6 +668,7 @@ final class ArtworkViews {
                 found.add(radii);
             }
             morphs = found.toArray(new float[0][]);
+            java.util.Arrays.fill(scopeLevel, .5f);
         }
 
         private void cover(Canvas c, Bitmap b, float cx, float cy, float radius, int alpha) {
@@ -872,7 +875,7 @@ final class ArtworkViews {
             float dt = lastFrame == 0 ? .016f : Math.min(.05f, (now - lastFrame) / 1000f);
             lastFrame = now;
             if (shown != null && run && ui.pref("spin", true)) angle = (angle + 7.2f * dt) % 360f;
-            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing Material shapes.
+            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing Material shapes, 5 scope.
             int style = ui.prefs.getInt("viz", 0);
             boolean shapes = style == 4 && morphs.length > 1;
             if (shapes) {
@@ -960,9 +963,9 @@ final class ArtworkViews {
             float t = now / 1000f;
             int half = bars / 2;
             // The bands spread over each side's bars, bass-weighted (Rust: spectrum::bass_expanded).
-            int energy = Math.max(0, Math.min(2, ui.prefs.getInt("viz_energy", 1)));
-            // Lively reads Rust's Lively bands, which judge each band against itself so the pattern moves.
-            if (live) SpatchUi.nativeRing(half, energy == 2, ringTargets);
+            int energy = Math.max(0, Math.min(3, ui.prefs.getInt("viz_energy", 1)));
+            // Lively and Decibels read their own bands from Rust; Calm and Normal shape the plain ones here.
+            if (live) SpatchUi.nativeRing(half, energy == 2 ? 1 : energy == 3 ? 2 : 0, ringTargets);
             boolean settling = bassBreath > 0f;
             for (int i = 0; i < half; i++) {
                 float v;
@@ -991,6 +994,36 @@ final class ArtworkViews {
                     float cos = (float) Math.cos(a), sin = (float) Math.sin(a);
                     c.drawLine(cx + cos * start, cy + sin * start, cx + cos * (start + len), cy + sin * (start + len), paint);
                 }
+            } else if (style == 5) {
+                // Scope: the waveform itself as a line round the cover; silence is a circle.
+                if (live) SpatchUi.nativeScope(scopeTargets);
+                for (int i = 0; i < 36; i++) {
+                    float want = live ? scopeTargets[i] : run ? .5f + .22f * (float) Math.sin(t * 3.1f + i * .55f) * (float) Math.sin(t * 1.3f) : .5f;
+                    if (!animate) scopeLevel[i] = want;
+                    else { scopeLevel[i] += (want - scopeLevel[i]) * (1f - (float) Math.exp(-dt / .02f)); settling |= Math.abs(want - scopeLevel[i]) > .002f; }
+                }
+                float baseR = ring + ui.dp(8), span = (bar - ui.dp(6)) * .92f;
+                for (int k = 0; k < 72; k++) {
+                    double a = -Math.PI / 2 + (k + .5) / 72 * Math.PI * 2;
+                    float r = baseR + span * scopeLevel[k < 36 ? k : 71 - k];
+                    scopeXy[2 * k] = cx + (float) Math.cos(a) * r;
+                    scopeXy[2 * k + 1] = cy + (float) Math.sin(a) * r;
+                }
+                contour.rewind();
+                contour.moveTo((scopeXy[142] + scopeXy[0]) * .5f, (scopeXy[143] + scopeXy[1]) * .5f);
+                for (int k = 0; k < 72; k++) {
+                    int n = (k + 1) % 72;
+                    contour.quadTo(scopeXy[2 * k], scopeXy[2 * k + 1], (scopeXy[2 * k] + scopeXy[2 * n]) * .5f, (scopeXy[2 * k + 1] + scopeXy[2 * n + 1]) * .5f);
+                }
+                contour.close();
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setAlpha(72);
+                paint.setStrokeWidth(ui.dp(7));
+                c.drawPath(contour, paint);
+                paint.setAlpha(255);
+                paint.setStrokeWidth(ui.dp(2.5f));
+                c.drawPath(contour, paint);
             } else if (style == 3) {
                 float baseR = ring + ui.dp(8), span = (bar - ui.dp(6)) * .92f;
                 int lastIdx = bars - 1;
@@ -1045,7 +1078,7 @@ final class ArtworkViews {
             paint.setAlpha(255);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            boolean reactiveStyle = style == 0 || style == 3 || style == 4;
+            boolean reactiveStyle = style == 0 || style == 3 || style == 4 || style == 5;
             // Another Disc (the Settings preview) can sit under the player or a sheet; there it neither listens nor
             // animates, and only looks in now and then to wake up once it is uncovered.
             // Scrolled out of view counts as covered too; the slow poll redraws it soon after it scrolls back.
