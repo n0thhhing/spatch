@@ -384,13 +384,14 @@ final class SearchScreen {
             TextView tile = ui.text(mood, 17, () -> ui.ink, true);
             tile.setGravity(Gravity.BOTTOM | Gravity.START);
             tile.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-            tile.setBackground(new MoodTile(hue, SpatchUi.nativeGeometry("morph" + (i * 5 % 16)), (seeded.nextFloat() - .5f) * 50f));
+            MoodTile face = new MoodTile(hue, SpatchUi.nativeGeometry("morph" + (i * 5 % 16)), (seeded.nextFloat() - .5f) * 50f);
+            tile.setBackground(face);
             tile.setElevation(ui.dp(2));
             float tilt = (seeded.nextFloat() - .5f) * 5f;
             tile.setRotation(tilt);
             LinearLayout.LayoutParams at = ui.fill(ui.dp(i % 3 == 0 ? 104 : i % 3 == 1 ? 76 : 90));
             at.setMargins(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-            ui.tappable(tile, "Search " + mood, .96f, () -> { searchField.setText(mood); searchField.setSelection(mood.length()); ui.hideKeyboard(); });
+            ui.tappable(tile, "Search " + mood, .96f, () -> { face.spin(); searchField.setText(mood); searchField.setSelection(mood.length()); ui.hideKeyboard(); });
             columns[i % 2].addView(tile, at);
             if (ui.motion()) {
                 // A slight drift, a few seconds long, then still: ambient motion shouldn't keep the screen redrawing.
@@ -418,7 +419,7 @@ final class SearchScreen {
     private final class MoodTile extends android.graphics.drawable.Drawable {
         private final int hue;
         private final float[] shape;
-        private final float turn;
+        private float turn;
         private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final android.graphics.Path clip = new android.graphics.Path(), sticker = new android.graphics.Path();
         private final android.graphics.RectF box = new android.graphics.RectF();
@@ -426,6 +427,16 @@ final class SearchScreen {
         private int washFor;
 
         MoodTile(int hue, float[] shape, float turn) { this.hue = hue; this.shape = shape; this.turn = turn; }
+
+        /** A tap gives the sticker a springy quarter-and-a-bit turn. */
+        void spin() {
+            if (!ui.motion()) return;
+            android.animation.ValueAnimator a = android.animation.ValueAnimator.ofFloat(turn, turn + 120f);
+            a.setDuration(560);
+            a.setInterpolator(new android.view.animation.OvershootInterpolator(1.6f));
+            a.addUpdateListener(v -> { turn = (float) v.getAnimatedValue(); invalidateSelf(); });
+            a.start();
+        }
 
         @Override public void draw(android.graphics.Canvas c) {
             android.graphics.Rect b = getBounds();
