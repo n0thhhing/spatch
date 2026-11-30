@@ -254,6 +254,7 @@ final class HomeScreen {
         cascadeShelf = !cascaded && ui.motion() ? 0 : -1;
         if (!ui.pref("home_recent", true)) hidden = true;
         else if (!recent.isEmpty()) any |= shelf(page, "Recently played", recent, null);
+        if (ui.pref("home_repeat", true)) any |= shelf(page, "On repeat", onRepeat, () -> ui.goFromLink(SpatchUi.STATS));
         for (int c = 0; c < SpatchUi.SECTIONS.length; c++) {
             final int category = c;
             if (!ui.pref("home_shelf_" + c, true)) { hidden = true; continue; }
@@ -291,8 +292,22 @@ final class HomeScreen {
     }
 
     List<MediaEntry> recent = new ArrayList<>();
+    /** Songs from the phone's play log heard at least twice in the last four weeks, most played first. */
+    List<MediaEntry> onRepeat = new ArrayList<>();
     private long recentAt;
     private boolean loadingRecent;
+
+    private static List<MediaEntry> repeatFromLog() {
+        long now = System.currentTimeMillis();
+        String[] s = unpackStrings(SpatchUi.nativePlayStats(now, java.util.TimeZone.getDefault().getOffset(now)));
+        List<MediaEntry> songs = new ArrayList<>();
+        if (s == null || s.length < 5) return songs;
+        for (int i = 0, at = 5, n = Integer.parseInt(s[4]); i < n; i++, at += 5) {
+            if (Integer.parseInt(s[at + 4]) >= 2) songs.add(new MediaEntry(s[at + 1], s[at + 2], s[at], s[at + 3], -1));
+        }
+        // A shelf of one or two looks like a mistake; wait until there's a pattern.
+        return songs.size() >= 3 ? songs : new ArrayList<>();
+    }
 
     void loadRecentIfStale() {
         long now = SystemClock.uptimeMillis();
@@ -308,6 +323,12 @@ final class HomeScreen {
                     if ((ui.tab == SpatchUi.HOME || ui.tab == SpatchUi.STATS) && ui.playlist == null && ui.sheetClose == null) ui.showPage();
                 });
             }
+            List<MediaEntry> repeat = repeatFromLog();
+            ui.post(() -> {
+                if (repeat.equals(onRepeat)) return;
+                onRepeat = repeat;
+                if (ui.tab == SpatchUi.HOME && ui.playlist == null && ui.sheetClose == null) ui.showPage();
+            });
             byte[] freshBytes = SpatchUi.nativeRecent();
             if (freshBytes != null && freshBytes.length > 0) SpatchUi.nativeRemember("recent", freshBytes);
             List<MediaEntry> got = ui.entryList(unpackStrings(freshBytes));
