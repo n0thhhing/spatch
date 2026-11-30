@@ -610,6 +610,10 @@ final class ArtworkViews {
         return false;
     }
 
+    /** Visualizer energy (Calm, Normal, Lively): how hard the bars answer, and how fast they rise and fall (s). */
+    private static final float[] ENERGY_GAIN = {.85f, 1.12f, 1.45f}, ENERGY_CURVE = {1.35f, 1.1f, .85f},
+        ENERGY_RISE = {.05f, .016f, .01f}, ENERGY_FALL = {.12f, .045f, .03f};
+
     final class Disc extends View {
         String url = "";
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
@@ -957,6 +961,7 @@ final class ArtworkViews {
             // The bands spread over each side's bars, bass-weighted (Rust: spectrum::bass_expanded).
             if (live) SpatchUi.nativeRing(half, ringTargets);
             boolean settling = bassBreath > 0f;
+            int energy = Math.max(0, Math.min(2, ui.prefs.getInt("viz_energy", 1)));
             for (int i = 0; i < half; i++) {
                 float v;
                 if (live) {
@@ -966,9 +971,11 @@ final class ArtworkViews {
                     float swell = Math.max(0f, (float) Math.sin(t * 4.4f)) * (1f - i / (float) half) * .3f;
                     v = .25f + .18f * (float) Math.sin(t * 2.6f + i * .5f) + .12f * (float) Math.sin(t * 1.5f - i * .27f) + swell;
                 } else v = 0f;
-                // Ring response: base .02 + 1.12 x level^1.1, rising in 16 ms and falling in 45 ms.
-                float shown = Math.max(0f, Math.min(1f, .02f + 1.12f * (float) Math.pow(Math.max(0f, v), 1.1)));
-                float tau = !run ? .16f : shown > level[i] ? .016f : .045f;
+                // Ring response: base .02 + gain x level^curve, rising and falling at the chosen energy's pace.
+                // Lively also lets each kick punch the bass bars.
+                if (energy == 2 && live && i < 6) v += .3f * Audio.kick * (1f - i / 6f);
+                float shown = Math.max(0f, Math.min(1f, .02f + ENERGY_GAIN[energy] * (float) Math.pow(Math.max(0f, v), ENERGY_CURVE[energy])));
+                float tau = !run ? .16f : shown > level[i] ? ENERGY_RISE[energy] : ENERGY_FALL[energy];
                 if (!animate || Math.abs(shown - level[i]) < .001f) level[i] = shown;
                 else {
                     level[i] += (shown - level[i]) * (1f - (float) Math.exp(-dt / tau));

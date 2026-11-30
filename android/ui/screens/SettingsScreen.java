@@ -75,6 +75,7 @@ final class SettingsScreen {
 
             LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
             ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes"}, "viz", 0, false);
+            ui.controls.choice(visuals, "Energy", new String[]{"Calm", "Normal", "Lively"}, "viz_energy", 1, false);
             // A small live copy of the player's cover, so each style can be seen as it is picked.
             ArtworkViews.Disc preview = ui.artwork.new Disc();
             preview.url = ui.image;
