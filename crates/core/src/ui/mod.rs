@@ -6,6 +6,7 @@ mod downloads;
 mod library_api;
 mod liked;
 mod playlist_api;
+mod plays;
 
 use crate::bridge;
 use library_api::*;

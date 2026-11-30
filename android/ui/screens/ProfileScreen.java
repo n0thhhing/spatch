@@ -197,16 +197,26 @@ final class ProfileScreen {
         LinearLayout music = ui.settingsScreen.card(page, "Your music");
         ui.settingsScreen.settingsAction(music, "Your playlists", "Open your library", () -> { ui.filter = 0; ui.goFromLink(SpatchUi.LIBRARY); });
         ui.settingsScreen.settingsAction(music, "Create a playlist", "Start a new collection", () -> { ui.creation.pendingPlaylistSong = null; ui.creation.openCreatePlaylist(false); });
-        ui.settingsScreen.settingsAction(music, "Your library, at a glance", "What's saved, and what you've played lately", () -> ui.goFromLink(SpatchUi.STATS));
+        ui.settingsScreen.settingsAction(music, "Your listening", "Minutes, streaks and what's on repeat", () -> ui.goFromLink(SpatchUi.STATS));
         ui.settingsScreen.settingsAction(music, "Settings", "Personalise Spatch", () -> ui.openSettings(true));
         return ui.scrolling(page);
     }
 
-    /** A simple recap built only from what Spatch already has cached: counts by kind, and the recent shelf. */
+    /**
+     * A recap from Spatch's own play log (kept on the phone) and what it already has cached: this week's minutes,
+     * plays and streak, the songs and artists on repeat, then counts by kind and the recent shelf.
+     */
     View statsPage() {
         LinearLayout page = ui.column();
         page.addView(ui.backHeader(ui.tabHistory.isEmpty() ? "Back" : tabLabel(ui.tabHistory.peek()), false), ui.lp(-2, ui.dp(36)));
-        ui.pageHeading(page, "Your library", false);
+        ui.pageHeading(page, "Your listening", false);
+        LinearLayout listening = ui.column();
+        page.addView(listening, ui.fill(-2));
+        long now = System.currentTimeMillis(), zone = java.util.TimeZone.getDefault().getOffset(now);
+        ui.submit(SpatchUi.DATA, () -> {
+            String[] stats = PackedStrings.unpackStrings(SpatchUi.nativePlayStats(now, zone));
+            ui.post(() -> listening(listening, stats));
+        });
         int[] counts = new int[4]; // playlists, albums, artists, podcasts, by chip index
         for (MediaEntry e : ui.entries(-1, "", false, 4000)) if (e.category >= 0 && e.category < counts.length) counts[e.category]++;
         LinearLayout glance = ui.settingsScreen.card(page, "Saved");
@@ -232,5 +242,106 @@ final class ProfileScreen {
         glance.addView(totalNote);
         ui.homeScreen.shelf(page, "Recently played", ui.homeScreen.recent, null);
         return ui.scrolling(page);
+    }
+
+    /** Fills the listening section from `nativePlayStats`: four totals, then counted songs, then counted artists. */
+    private void listening(LinearLayout box, String[] s) {
+        if (s == null || s.length < 6 || "0".equals(s[3])) {
+            box.addView(ui.emptyState("note", "badge6", "Your listening shows up here", "Play a song for 30 seconds and it starts counting"), ui.fill(-2));
+            return;
+        }
+        LinearLayout tiles = ui.row();
+        tiles.setPadding(0, ui.dp(8), 0, 0);
+        String[][] totals = {{s[0], "1".equals(s[0]) ? "minute" : "minutes", "this week"}, {s[1], "1".equals(s[1]) ? "play" : "plays", "this week"},
+            {s[2], "day streak", "0".equals(s[2]) ? "play today to start" : "and counting"}};
+        for (int i = 0; i < totals.length; i++) {
+            LinearLayout tile = ui.column();
+            tile.setPadding(ui.dp(14), ui.dp(14), ui.dp(10), ui.dp(14));
+            int tint = i;
+            ui.bgRound(tile, 24, () -> SpatchUi.blend(ui.surf, tint == 1 ? ui.accent2 : ui.accent, .16f));
+            TextView number = ui.text("0", 30, () -> ui.ink, true);
+            tile.addView(number);
+            tile.addView(ui.text(totals[i][1], 13, () -> ui.ink, true));
+            tile.addView(ui.text(totals[i][2], 12, () -> ui.inkDim, false));
+            countUp(number, Integer.parseInt(totals[i][0]), i * 90);
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) at.leftMargin = ui.dp(10);
+            tiles.addView(tile, at);
+        }
+        box.addView(tiles, ui.fill(-2));
+        int at = 4, songs = Integer.parseInt(s[at++]);
+        if (songs > 0) {
+            LinearLayout card = ui.settingsScreen.card(box, "On repeat");
+            for (int i = 0; i < songs; i++, at += 5) {
+                String uri = s[at], title = s[at + 1], artist = s[at + 2], image = s[at + 3];
+                int plays = Integer.parseInt(s[at + 4]);
+                LinearLayout line = ui.row();
+                line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                line.setPadding(ui.dp(14), ui.dp(8), ui.dp(18), ui.dp(8));
+                TextView rank = ui.text(String.valueOf(i + 1), 20, () -> ui.accent, true);
+                rank.setGravity(android.view.Gravity.CENTER);
+                line.addView(rank, ui.lp(ui.dp(26), -2));
+                Art art = ui.artwork.new Art(Art.ROUNDED, false);
+                art.letter = SpatchUi.initial(title);
+                art.bind(image);
+                LinearLayout.LayoutParams artAt = ui.lp(ui.dp(48), ui.dp(48));
+                artAt.setMargins(ui.dp(8), 0, ui.dp(14), 0);
+                line.addView(art, artAt);
+                LinearLayout words = ui.column();
+                TextView name = ui.text(title, 15, () -> ui.ink, true);
+                ui.oneLine(name);
+                TextView by = ui.text(artist, 13, () -> ui.inkDim, false);
+                ui.oneLine(by);
+                words.addView(name);
+                words.addView(by);
+                line.addView(words, ui.weight());
+                line.addView(ui.text(plays == 1 ? "1 play" : plays + " plays", 13, () -> ui.inkDim, false));
+                ui.tappable(line, "Play " + title, .98f, () -> ui.command(PlayerScreen.PLAY, 0, uri));
+                card.addView(line, ui.fill(-2));
+            }
+        }
+        int artists = at < s.length ? Integer.parseInt(s[at++]) : 0;
+        if (artists > 0) {
+            LinearLayout card = ui.settingsScreen.card(box, "Top artists");
+            int most = Math.max(1, Integer.parseInt(s[at + 1]));
+            for (int i = 0; i < artists; i++, at += 2) {
+                int plays = Integer.parseInt(s[at + 1]);
+                LinearLayout entry = ui.column();
+                entry.setPadding(ui.dp(18), ui.dp(9), ui.dp(18), ui.dp(9));
+                LinearLayout words = ui.row();
+                TextView name = ui.text(s[at], 15, () -> ui.ink, true);
+                ui.oneLine(name);
+                words.addView(name, ui.weight());
+                words.addView(ui.text(plays == 1 ? "1 play" : plays + " plays", 13, () -> ui.inkDim, false));
+                entry.addView(words, ui.fill(-2));
+                // A bar per artist, as long as their share of the leader's plays, that grows in when the page opens.
+                View bar = new View(ui.activity);
+                ui.bgRound(bar, 4, i == 0 ? () -> ui.accent : () -> SpatchUi.blend(ui.surfHi, ui.accent, .55f));
+                LinearLayout track = ui.row();
+                ui.bgRound(track, 4, () -> ui.surfHi);
+                track.addView(bar, new LinearLayout.LayoutParams(0, -1, plays));
+                track.addView(new View(ui.activity), new LinearLayout.LayoutParams(0, -1, Math.max(0, most - plays)));
+                LinearLayout.LayoutParams trackAt = ui.fill(ui.dp(8));
+                trackAt.topMargin = ui.dp(7);
+                entry.addView(track, trackAt);
+                if (ui.motion()) {
+                    bar.setPivotX(0f);
+                    bar.setScaleX(0f);
+                    bar.animate().scaleX(1f).setStartDelay(200 + i * 70L).setDuration(620).setInterpolator(SpatchUi.EMPHASIZED).start();
+                }
+                card.addView(entry, ui.fill(-2));
+            }
+        }
+    }
+
+    /** Counts a big number up from zero, quickly, so the totals land with a little flourish. */
+    private void countUp(TextView number, int to, long delay) {
+        if (!ui.motion() || to <= 0) { number.setText(String.valueOf(to)); return; }
+        android.animation.ValueAnimator count = android.animation.ValueAnimator.ofInt(0, to);
+        count.setDuration(Math.min(1100, 500 + to * 4L));
+        count.setStartDelay(delay);
+        count.setInterpolator(new android.view.animation.DecelerateInterpolator(2f));
+        count.addUpdateListener(a -> number.setText(String.valueOf(a.getAnimatedValue())));
+        count.start();
     }
 }

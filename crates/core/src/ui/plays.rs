@@ -1,0 +1,153 @@
+//! A play log kept on the phone in the account cache, and what it adds up to: minutes this week, the run of days
+//! with music, and the most played songs and artists of the last four weeks.
+
+use super::*;
+
+const PLAYS: &str = "plays";
+/// Fields per play: when it started (ms since the epoch), ms listened, uri, title, artist, image.
+const FIELDS: usize = 6;
+/// About a year of steady listening; the oldest plays go first.
+const MOST: usize = 4000;
+const DAY: i64 = 86_400_000;
+
+fn load() -> Vec<String> {
+    crate::cache::get(PLAYS).and_then(|bytes| crate::packed::decode(&bytes)).filter(|f| f.len() % FIELDS == 0).unwrap_or_default()
+}
+
+/// Adds a play, or updates the time heard if it is the same play (same song, same start) as the last one logged.
+fn append(mut log: Vec<String>, play: [String; FIELDS]) -> Vec<String> {
+    let n = log.len();
+    if n >= FIELDS && log[n - FIELDS] == play[0] && log[n - FIELDS + 2] == play[2] {
+        log.splice(n - FIELDS.., play);
+        return log;
+    }
+    log.extend(play);
+    let extra = (log.len() / FIELDS).saturating_sub(MOST);
+    log.drain(..extra * FIELDS);
+    log
+}
+
+/// The run of local days with a play, ending today (or yesterday, so a streak survives until tonight).
+fn streak(days: &std::collections::BTreeSet<i64>, today: i64) -> i64 {
+    let mut day = if days.contains(&today) { today } else { today - 1 };
+    let mut run = 0;
+    while days.contains(&day) {
+        run += 1;
+        day -= 1;
+    }
+    run
+}
+
+/// Minutes and plays in the last 7 days, the streak, all plays, then the top songs (count, then uri, title, artist,
+/// image, plays each) and the top artists (count, then name, plays each) of the last 28 days. `offset` is the phone's
+/// time zone offset in ms, so days break at local midnight.
+fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
+    use std::collections::HashMap;
+    let plays: Vec<&[String; FIELDS]> = log.as_chunks::<FIELDS>().0.iter().collect();
+    let (mut minutes, mut week) = (0i64, 0usize);
+    let mut days = std::collections::BTreeSet::new();
+    let mut songs: HashMap<&str, (usize, i64, &[String; FIELDS])> = HashMap::new();
+    let mut artists: HashMap<&str, (usize, i64)> = HashMap::new();
+    for play in &plays {
+        let (Ok(at), Ok(listened)) = (play[0].parse::<i64>(), play[1].parse::<i64>()) else { continue };
+        days.insert((at + offset).div_euclid(DAY));
+        if now - at <= 7 * DAY {
+            minutes += listened;
+            week += 1;
+        }
+        if now - at <= 28 * DAY {
+            let song = songs.entry(play[2].as_str()).or_insert((0, at, play));
+            song.0 += 1;
+            if at >= song.1 { song.1 = at; song.2 = play; }
+            for name in play[4].split(", ").filter(|n| !n.is_empty()) {
+                let artist = artists.entry(name).or_insert((0, at));
+                artist.0 += 1;
+                artist.1 = artist.1.max(at);
+            }
+        }
+    }
+    // Most plays first; a tie goes to the one played most recently.
+    let mut songs: Vec<_> = songs.into_values().collect();
+    songs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    let mut artists: Vec<_> = artists.into_iter().collect();
+    artists.sort_by(|a, b| b.1.0.cmp(&a.1.0).then(b.1.1.cmp(&a.1.1)));
+    songs.truncate(top);
+    artists.truncate(top);
+    let today = (now + offset).div_euclid(DAY);
+    let mut out = vec![(minutes / 60_000).to_string(), week.to_string(), streak(&days, today).to_string(), plays.len().to_string()];
+    out.push(songs.len().to_string());
+    for (count, _, play) in &songs {
+        out.extend([play[2].clone(), play[3].clone(), play[4].clone(), play[5].clone(), count.to_string()]);
+    }
+    out.push(artists.len().to_string());
+    for (name, (count, _)) in &artists {
+        out.extend([name.to_string(), count.to_string()]);
+    }
+    out
+}
+
+/// Logs one play once it has been listened to long enough to count, and again with its final time heard.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativeRecordPlay(
+    mut env: JNIEnv, _: JClass, uri: JString, title: JString, artist: JString, image: JString, at: jlong, listened: jlong,
+) {
+    let uri = read(&mut env, &uri).unwrap_or_default();
+    if uri.is_empty() || listened <= 0 {
+        return;
+    }
+    let play = [at.to_string(), listened.to_string(), uri, read(&mut env, &title).unwrap_or_default(),
+        read(&mut env, &artist).unwrap_or_default(), read(&mut env, &image).unwrap_or_default()];
+    crate::cache::put(PLAYS, &crate::packed::encode(&append(load(), play)));
+}
+
+/// The listening summary for the stats page, laid out as `summary` describes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativePlayStats(env: JNIEnv, _: JClass, now: jlong, offset: jlong) -> jbyteArray {
+    packed_strings(&env, &summary(&load(), now, offset, 5))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play(at: i64, minutes: i64, uri: &str, artist: &str) -> [String; FIELDS] {
+        [at.to_string(), (minutes * 60_000).to_string(), uri.into(), format!("Song {uri}"), artist.into(), String::new()]
+    }
+
+    #[test]
+    fn counts_the_week_the_streak_and_the_favourites() {
+        let now = 100 * DAY + 12 * 3_600_000;
+        let mut log = Vec::new();
+        for (days_ago, uri, artist) in [(0, "a", "X"), (0, "b", "Y, X"), (1, "a", "X"), (2, "a", "X"), (4, "c", "Z"), (40, "d", "W")] {
+            log = append(log, play(now - days_ago * DAY, 3, uri, artist));
+        }
+        let out = summary(&log, now, 0, 5);
+        assert_eq!(&out[..4], ["15", "5", "3", "6"], "minutes and plays this week, a three-day streak, all plays");
+        assert_eq!(out[4], "3", "the 40-day-old play is outside the four weeks");
+        assert_eq!(&out[5..10], ["a", "Song a", "X", "", "3"]);
+        let artists = 5 + 3 * 5;
+        assert_eq!(&out[artists..artists + 3], ["3", "X", "4"], "each credited artist counts, X leads");
+    }
+
+    #[test]
+    fn a_streak_survives_until_the_day_ends_and_the_log_is_bounded() {
+        let now = 50 * DAY;
+        let log = append(append(Vec::new(), play(now - DAY, 1, "a", "X")), play(now - 2 * DAY, 1, "a", "X"));
+        assert_eq!(summary(&log, now, 0, 5)[2], "2");
+        assert_eq!(summary(&log, now + DAY, 0, 5)[2], "0");
+        let mut log = Vec::new();
+        for i in 0..MOST + 3 {
+            log = append(log, play(i as i64, 1, &i.to_string(), "X"));
+        }
+        assert_eq!(log.len(), MOST * FIELDS);
+        assert_eq!(log[2], "3", "the oldest plays were dropped");
+    }
+
+    #[test]
+    fn saving_the_same_play_again_updates_its_time() {
+        let log = append(append(Vec::new(), play(5, 1, "a", "X")), play(5, 4, "a", "X"));
+        assert_eq!(log.len(), FIELDS);
+        assert_eq!(log[1], "240000");
+        assert_eq!(append(log, play(9, 1, "a", "X")).len(), 2 * FIELDS, "a replay is a new play");
+    }
+}

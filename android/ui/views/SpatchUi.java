@@ -73,6 +73,8 @@ public final class SpatchUi extends FrameLayout {
     static native byte[] nativeCatalog(byte[] response);
     private static native void nativeDownloadsStart();
     static native byte[] nativeDownloads();
+    static native void nativeRecordPlay(String uri, String title, String artist, String image, long at, long listenedMs);
+    static native byte[] nativePlayStats(long nowMs, long zoneOffsetMs);
     private static native long nativeDownloadsRevision();
     private static native long nativeDownloadsSet();
     static native String nativeDownload(String uri, int action, byte[] entry);
@@ -1065,6 +1067,47 @@ public final class SpatchUi extends FrameLayout {
 
     /** state: revision, uri, title, artist, album, image, playing, shuffle, repeat, position, duration, source,
      *  explicit, context, then four strings (title, artist, image, uri) per queued track. */
+    /** The song being timed for the play log: its details, time heard so far (and as last saved), and whether it counts yet. */
+    private String heardUri = "", heardTitle = "", heardArtist = "", heardImage = "";
+    private long heardMs, heardSaved, heardSince, heardStarted;
+    private boolean heardLogged;
+    private final Runnable heardCheck = this::trackListening;
+
+    /**
+     * Adds up the time the current song has actually played (pauses don't count) and logs it once it reaches 30
+     * seconds, the point where Spotify also counts a stream. After that its total is saved again whenever it pauses
+     * or ends, so the minutes include everything heard. Called on every player update, and when 30 seconds are up.
+     */
+    private void trackListening() {
+        long now = SystemClock.uptimeMillis();
+        if (heardSince != 0) heardMs += now - heardSince;
+        heardSince = 0;
+        boolean changed = !uri.equals(heardUri);
+        if (heardLogged && (changed || !playing)) saveHeard();
+        if (changed) {
+            heardUri = uri; heardMs = heardSaved = 0; heardLogged = false;
+            heardStarted = System.currentTimeMillis();
+        }
+        heardTitle = title; heardArtist = artist; heardImage = image;
+        removeCallbacks(heardCheck);
+        if (!heardLogged && !heardUri.isEmpty() && heardMs >= 30_000) {
+            heardLogged = true;
+            saveHeard();
+        }
+        if (playing && !heardUri.isEmpty()) {
+            heardSince = now;
+            if (!heardLogged) postDelayed(heardCheck, 30_000 - heardMs + 50);
+        }
+    }
+
+    private void saveHeard() {
+        if (heardMs == heardSaved) return;
+        heardSaved = heardMs;
+        String u = heardUri, t = heardTitle, a = heardArtist, i = heardImage;
+        long at = heardStarted, ms = heardMs;
+        submit(DATA, () -> nativeRecordPlay(u, t, a, i, at, ms));
+    }
+
     private void applyPlayer(String[] s) {
         float from = shownProgress(), previousFraction = playbackFraction();
         revision = Long.parseLong(s[0]);
@@ -1099,6 +1142,7 @@ public final class SpatchUi extends FrameLayout {
             }
         }
         playing = Boolean.parseBoolean(s[6]);
+        trackListening();
         if (backdrop != null) backdrop.drifting(playing && playerScreen.lyricsPanel == null);
         playerScreen.setLyricsDrifting(playing);
         if (pending != null && (changed || (pending == playing && SystemClock.uptimeMillis() >= pendingUntil))) pending = null;
