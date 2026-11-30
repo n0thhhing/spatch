@@ -40,7 +40,7 @@ final class ArtworkViews {
         String letter = "";
         /** Liked Songs, which has no cover: a gradient tile with a heart instead. */
         boolean heart;
-        private final Path heartPath = new Path();
+        private final Path heartPath = new Path(), glyphPath = new Path();
         private String url = "";
         private final boolean ring;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -175,13 +175,21 @@ final class ArtworkViews {
                     paint.setShader(null);
                     postInvalidateOnAnimation();
                 }
-                if (!letter.isEmpty() && (url.isEmpty() || ui.artFailed(url + ":180"))) {
+                boolean noArt = url.isEmpty() || ui.artFailed(url + ":180");
+                if (!letter.isEmpty() && noArt) {
                     paint.setColor(ui.inkDim);
                     paint.setTextAlign(Paint.Align.CENTER);
                     paint.setTextSize(Math.min(w, h) * .4f);
                     paint.setFakeBoldText(true);
                     c.drawText(letter, w / 2, h / 2 - (paint.descent() + paint.ascent()) / 2, paint);
                     paint.setFakeBoldText(false);
+                } else if (noArt) {
+                    // Nothing to name it by either, so a faint note (a person on round art) says what belongs here.
+                    float size = Math.min(w, h) * .38f;
+                    c.save();
+                    c.translate(w / 2 - size / 2, h / 2 - size / 2);
+                    SpatchUi.drawGlyph(c, paint, glyphPath, shapeKind == CIRCLE ? "artist" : "note", (ui.inkDim & 0x00ffffff) | 0x80000000, size);
+                    c.restore();
                 }
             } else {
                 if (waiting && ui.motion()) { waiting = false; shownAt = now; }
