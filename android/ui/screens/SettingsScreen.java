@@ -537,10 +537,22 @@ final class SettingsScreen {
     }
 
     void settingsChanged(boolean palette) {
+        // A palette change comes after its own reveal; anything else waits for the tapped switch or pill to finish
+        // moving, since rebuilding the page under it cut its animation off and snapped it into place.
+        ui.removeCallbacks(rebuildSettings);
+        if (palette || !ui.motion()) { rebuildSettings.run(); if (palette) { ui.paletteKey = "?"; ui.refreshPalette(); } }
+        else ui.postDelayed(rebuildSettings, SETTLE_MS);
+    }
+
+    /** How long a switch or sliding pill takes to settle before the page may rebuild under it. */
+    static final long SETTLE_MS = 280;
+
+    private final Runnable rebuildSettings = this::rebuildKeepingPlace;
+
+    private void rebuildKeepingPlace() {
         int y = ui.pageScroll != null ? ui.pageScroll.getScrollY() : 0;
         ui.showPage();
         SpatchUi.keepScroll(ui.pageScroll, y);
-        if (palette) { ui.paletteKey = "?"; ui.refreshPalette(); }
     }
 
     interface Pick { void picked(int index); }

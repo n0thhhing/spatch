@@ -135,9 +135,12 @@ final class Controls {
             if (android.os.Build.VERSION.SDK_INT >= 30) line.setStateDescription(sw.on ? "On" : "Off");
             if (onChange != null) onChange.run();
             if (rebuild) {
-                int y = ui.pageScroll != null ? ui.pageScroll.getScrollY() : 0;
-                ui.build();
-                SpatchUi.keepScroll(ui.pageScroll, y);
+                // After the switch has slid across, so the rebuild doesn't cut it off mid-move.
+                ui.postDelayed(() -> {
+                    int y = ui.pageScroll != null ? ui.pageScroll.getScrollY() : 0;
+                    ui.build();
+                    SpatchUi.keepScroll(ui.pageScroll, y);
+                }, ui.motion() ? SettingsScreen.SETTLE_MS : 0);
             }
         });
     }
