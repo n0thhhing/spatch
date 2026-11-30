@@ -224,7 +224,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeRevisions(env: JNIEnv, _: JCla
 
 /// The player as strings, or null if nothing changed since `revision`:
 /// revision, uri, title, artist, album, image, playing, shuffle, repeat, position, duration, source,
-/// "Explicit" or "", context uri, the quality label or "", buffering, can skip next, can skip previous, album uri, artist uri; then four strings (title, artist, image, uri) per queued track.
+/// "Explicit" or "", context uri, the quality label or "", buffering, can skip next, can skip previous, album uri, artist uri; then seven strings per upcoming track: title, artist, image, uri, queue key, editable, and whether you queued it yourself.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativePlayer(env: JNIEnv, _: JClass, revision: jlong) -> jbyteArray {
     let (serial, now, queue) = {
@@ -263,7 +263,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativePlayer(env: JNIEnv, _: JClass,
     let editable = queue.is_some() || cfg!(feature = "preview");
     for next in queue.as_ref().unwrap_or(&now.up_next) {
         fields.extend([next.title.clone(), next.artist.clone(), next.image.clone(), next.uri.clone(),
-            queue_key(next, now.queue_revision), editable.to_string()]);
+            queue_key(next, now.queue_revision), editable.to_string(), next.queued.to_string()]);
     }
     packed_strings(&env, &fields)
 }
@@ -619,6 +619,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeCommand(mut env: JNIEnv, _: JC
                 }
             }
         }
+        16 => return clear_queue(),
         9 if spotify_uri => Command::AddToQueue(target),
         13 if spotify_uri => Command::PlayNext(target),
         14 if (25..=400).contains(&value) => Command::Speed(value as f32 / 100.0),
@@ -646,6 +647,41 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeCommand(mut env: JNIEnv, _: JC
     return send_player_command(command);
     #[cfg(feature = "preview")]
     JNI_FALSE
+}
+
+/// Takes every song you queued yourself out of the queue at once; false if there was nothing to clear or Spotify said no.
+fn clear_queue() -> jboolean {
+    #[cfg(feature = "preview")]
+    {
+        let mut state = PLAYER.lock().unwrap();
+        let Some(now) = state.1.as_mut() else { return JNI_FALSE };
+        let before = now.up_next.len();
+        now.up_next.retain(|t| !t.queued);
+        if now.up_next.len() == before {
+            return JNI_FALSE;
+        }
+        now.queue_revision += 1;
+        state.0 += 1;
+        drop(state);
+        bridge::notify_ui();
+        JNI_TRUE
+    }
+    #[cfg(not(feature = "preview"))]
+    {
+        let request = {
+            let state = PLAYER.lock().unwrap();
+            let queue = QUEUE_STATE.lock().unwrap();
+            state.1.as_ref().and_then(|now| queue.as_ref().filter(|q| current_queue(now, q))).and_then(player::clear_queue_request)
+        };
+        let Some(request) = request else { return JNI_FALSE };
+        match bridge::call(player::SERVICE, "SetQueue", &request.encode_to_vec()).and_then(|bytes| player::check_response(&bytes)) {
+            Ok(()) => JNI_TRUE,
+            Err(error) => {
+                log::warn!("Clearing the queue failed: {error}");
+                JNI_FALSE
+            }
+        }
+    }
 }
 
 /// 1 saved, 0 not saved, -1 unknown.

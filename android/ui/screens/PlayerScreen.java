@@ -37,7 +37,7 @@ final class PlayerScreen {
     final LyricsView lyrics;
     PlayerScreen(SpatchUi ui) { this.ui = ui; this.lyrics = new LyricsView(ui); }
 
-    static final int PAUSE = 0, RESUME = 1, PREVIOUS = 2, NEXT = 3, SEEK = 4, SHUFFLE = 5, REPEAT = 6, PLAY = 7, SKIP_TO = 8, QUEUE_ADD = 9, QUEUE_NEXT = 13, SPEED = 14;
+    static final int PAUSE = 0, RESUME = 1, PREVIOUS = 2, NEXT = 3, SEEK = 4, SHUFFLE = 5, REPEAT = 6, PLAY = 7, SKIP_TO = 8, QUEUE_ADD = 9, QUEUE_NEXT = 13, SPEED = 14, CLEAR_QUEUE = 16;
 
     private String savedUri = "";
     private int savedRequest;
@@ -840,6 +840,17 @@ final class PlayerScreen {
         LinearLayout header = ui.row();
         header.addView(ui.iconButton(ui.icon("back", () -> ui.ink), "Close queue", this::closeQueue), ui.lp(ui.dp(48), ui.dp(48)));
         header.addView(ui.text("Queue", 30, () -> ui.ink, true), ui.weight());
+        // Spotify's Clear queue: only the songs you added go; the list keeps playing on.
+        boolean mine = false;
+        for (MediaEntry e : ui.upcoming) mine |= e.queued;
+        if (mine) {
+            TextView clear = ui.chip("Clear queue", () -> ui.ink, () -> ui.surfHi, 18);
+            ui.tappable(clear, "Clear the songs you queued", () -> ui.submit(SpatchUi.COMMANDS, () -> {
+                boolean done = SpatchUi.playerCommand(CLEAR_QUEUE, 0, "");
+                ui.post(() -> ui.toast(done ? "Queue cleared" : "Couldn’t clear the queue"));
+            }));
+            header.addView(clear, ui.lp(-2, ui.dp(38)));
+        }
         body.addView(header, ui.fill(ui.dp(64)));
         queueScroll = new ScrollView(ui.activity);
         queueScroll.setVerticalScrollBarEnabled(false);

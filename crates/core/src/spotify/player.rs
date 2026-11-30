@@ -192,6 +192,18 @@ pub fn queue_edit_request(queue: &es::Queue, index: usize, action: i32, to: usiz
     })
 }
 
+/// Every song you queued yourself taken out, the list's own upcoming songs kept, in one request; None if nothing was
+/// queued. (Removing them one at a time can't work: each removal changes the queue's revision under the rest.)
+pub fn clear_queue_request(queue: &es::Queue) -> Option<es::SetQueueRequest> {
+    let next_tracks: Vec<_> = queue.next_tracks.iter().filter(|t| t.provider != "queue").cloned().collect();
+    (next_tracks.len() < queue.next_tracks.len()).then(|| es::SetQueueRequest {
+        next_tracks,
+        prev_tracks: queue.prev_tracks.clone(),
+        queue_revision: queue.queue_revision,
+        ..Default::default()
+    })
+}
+
 impl NowPlaying {
     pub fn decode(bytes: &[u8]) -> Result<NowPlaying, prost::DecodeError> {
         let state = es::ContextPlayerState::decode(bytes)?;
@@ -462,6 +474,10 @@ mod tests {
         let promoted = queue_edit_request(&queue, 1, 15, 0).unwrap();
         assert_eq!(promoted.next_tracks[0].provider, "queue");
         assert_eq!(promoted.next_tracks[2], delimiter);
+        let cleared = clear_queue_request(&queue).unwrap();
+        assert_eq!(cleared.next_tracks, [delimiter.clone(), context.clone()]);
+        assert_eq!(cleared.queue_revision, 42);
+        assert!(clear_queue_request(&es::Queue { next_tracks: vec![delimiter, context], ..Default::default() }).is_none(), "nothing queued");
     }
 
     #[test]

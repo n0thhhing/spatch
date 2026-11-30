@@ -6,6 +6,8 @@ class MediaEntry {
     final int category;
     String queueKey = "";
     boolean editable;
+    /** In the queue because you added it (Add to queue, Play next), not because the list plays it next. */
+    boolean queued;
     MediaEntry(String title, String subtitle, String uri, String image, int category) { this.title = title; this.subtitle = subtitle; this.uri = uri; this.image = image; this.category = category; }
     @Override public boolean equals(Object o) {
         if (!(o instanceof MediaEntry)) return false;

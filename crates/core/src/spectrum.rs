@@ -406,6 +406,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeScope(env: JNIEnv, _: JClass, 
     let _ = env.set_float_array_region(&out, 0, &points);
 }
 
+#[cfg_attr(feature = "preview", allow(dead_code))]
 pub(crate) fn wave_into(samples: &[f32], dt_ms: f32) {
     ANALYZER.lock().unwrap().set_wave(samples, dt_ms / 1000.0);
 }

@@ -1161,9 +1161,9 @@ public final class SpatchUi extends FrameLayout {
         LyricGen.playback(uri.substring(uri.lastIndexOf(':') + 1), position, playing, duration);
         if (changed || Math.abs(playbackFraction() - previousFraction) >= .0005f) animateProgress(from);
         List<MediaEntry> next = new ArrayList<>();
-        for (int i = 20; i + 5 < s.length; i += 6) {
+        for (int i = 20; i + 6 < s.length; i += 7) {
             MediaEntry entry = new MediaEntry(s[i], s[i + 1], s[i + 3], s[i + 2], -1);
-            entry.queueKey = s[i + 4]; entry.editable = Boolean.parseBoolean(s[i + 5]);
+            entry.queueKey = s[i + 4]; entry.editable = Boolean.parseBoolean(s[i + 5]); entry.queued = Boolean.parseBoolean(s[i + 6]);
             next.add(entry);
         }
         boolean queueChanged = !next.equals(upcoming) || changed;
