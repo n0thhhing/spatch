@@ -444,24 +444,19 @@ final class LyricsView {
         scroll.setOnTouchListener((v, e) -> { touched[0] = SystemClock.uptimeMillis(); return false; });
         LinearLayout lines = ui.column();
         lines.setPadding(0, ui.dp(12), 0, ui.dp(32));
+        // This song's lyrics, already read once (switching from Up next back to Lyrics, say), show at once with no
+        // loader flashing first.
+        Lyrics known = track.equals(knownTrack) ? knownLyrics : null;
         View status = ui.controls.loader("Loading lyrics");
-        lines.addView(status, ui.fill(-2));
+        if (known == null) lines.addView(status, ui.fill(-2));
         scroll.addView(lines, new ScrollView.LayoutParams(-1, -2));
         host.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        ui.submit(SpatchUi.ART, () -> {
-            Lyrics got = null;
-            boolean missing = false;
-            try { got = CoreBridge.lyrics(track, songTitle, songArtist, songLength); }
-            catch (Throwable failed) {
-                // The service answers 404 for a song with no lyrics; anything else is a real failure.
-                if (String.valueOf(failed.getMessage()).contains("HTTP 404")) missing = true;
-                else android.util.Log.w("SpatchUi", "lyrics failed", failed);
-            }
-            Lyrics found = got;
+        java.util.function.BiConsumer<Lyrics, Boolean> show = (found, missing) -> {
             String empty = missing ? "No lyrics for this song" : "Lyrics aren’t available right now",
                 hint = !missing ? "Try again in a moment" : LyricGen.enabled() ? "Being written on this phone as the song plays; they’ll be here next time" : null;
-            ui.post(() -> {
+            {
                 if (!alive.getAsBoolean()) return;
+                if (found != null && found.words.length > 0) { knownTrack = track; knownLyrics = found; }
                 if (found == null || found.words.length == 0) {
                     if (onEmpty != null) {
                         onEmpty.run();
@@ -536,7 +531,7 @@ final class LyricsView {
                                 ui.submit(SpatchUi.ART, () -> {
                                     Lyrics fresh = Lyrics.savedWords(track);
                                     if (fresh != null && WordAlign.sameLines(fresh, found) && WordAlign.isSynced(fresh)) {
-                                        ui.post(() -> { if (alive.getAsBoolean()) { host.removeAllViews(); fillLyrics(host, alive, track, onEmpty); } });
+                                        ui.post(() -> { if (alive.getAsBoolean()) { knownTrack = null; host.removeAllViews(); fillLyrics(host, alive, track, onEmpty); } });
                                     }
                                 });
                             }
@@ -545,9 +540,27 @@ final class LyricsView {
                     };
                     ui.postDelayed(watchPlain, 2000);
                 }
-            });
+            }
+        };
+        if (known != null) { show.accept(known, false); return; }
+        ui.submit(SpatchUi.ART, () -> {
+            Lyrics got = null;
+            boolean missing = false;
+            try { got = CoreBridge.lyrics(track, songTitle, songArtist, songLength); }
+            catch (Throwable failed) {
+                // The service answers 404 for a song with no lyrics; anything else is a real failure.
+                if (String.valueOf(failed.getMessage()).contains("HTTP 404")) missing = true;
+                else android.util.Log.w("SpatchUi", "lyrics failed", failed);
+            }
+            Lyrics found = got;
+            boolean miss = missing;
+            ui.post(() -> show.accept(found, miss));
         });
     }
+
+    /** The last song whose lyrics were shown, and those lyrics, so coming back to them needs no second fetch. */
+    private String knownTrack;
+    private Lyrics knownLyrics;
 
     /**
      * Keeps the sung line large, bright and centred while the lyrics screen is open (the others dim and shrink); `shown` holds the current line, -2 before the first pass, which snaps instead of animating.
