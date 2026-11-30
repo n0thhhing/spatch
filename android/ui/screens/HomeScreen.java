@@ -250,14 +250,14 @@ final class HomeScreen {
             page.addView(liked, likedParams);
         }
 
-        weekCard(page);
-
         boolean any = false, hidden = false;
         cascadeShelf = !cascaded && ui.motion() ? 0 : -1;
         if (!ui.pref("home_recent", true)) hidden = true;
         else if (!recent.isEmpty()) any |= shelf(page, "Recently played", recent, null);
         if (ui.pref("home_repeat", true)) any |= shelf(page, "On repeat", onRepeat, () -> ui.goFromLink(SpatchUi.STATS));
         if (ui.pref("home_now", true)) any |= shelf(page, "Around " + ProfileScreen.hourName(hour), aroundNow, null);
+        // With the other listening shelves rather than up by Liked Songs.
+        weekCard(page);
         for (int c = 0; c < SpatchUi.SECTIONS.length; c++) {
             final int category = c;
             if (!ui.pref("home_shelf_" + c, true)) { hidden = true; continue; }
@@ -330,7 +330,7 @@ final class HomeScreen {
         card.addView(ui.icon("play", () -> ui.ink), ui.lp(ui.dp(22), ui.dp(22)));
         ui.tappable(card, "Play your week", () -> WeekStory.open(ui, s));
         LinearLayout.LayoutParams at = ui.fill(-2);
-        at.topMargin = ui.dp(12);
+        at.topMargin = ui.dp(24);
         page.addView(card, at);
     }
     private long recentAt;
