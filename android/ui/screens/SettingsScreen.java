@@ -74,6 +74,13 @@ final class SettingsScreen {
 
             LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
             ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes"}, "viz", 0, false);
+            // A small live copy of the player's cover, so each style can be seen as it is picked.
+            ArtworkViews.Disc preview = ui.artwork.new Disc();
+            preview.url = ui.image;
+            LinearLayout.LayoutParams previewAt = ui.lp(ui.dp(180), ui.dp(180));
+            previewAt.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            previewAt.setMargins(0, ui.dp(4), 0, ui.dp(8));
+            visuals.addView(preview, previewAt);
             ui.controls.toggle(visuals, "Follow the music", "The bars react to Spotify’s playback; if it can’t be read they pulse on their own. Android lists this as microphone access", "audio", true, false,
                 () -> { if (ui.pref("audio", true) && !Audio.directOn && !Audio.permitted(ui.activity)) ui.activity.requestPermissions(new String[]{Audio.PERMISSION}, 7341); });
             ui.controls.toggle(visuals, "Read audio directly", "Experimental: take Spotify’s audio before the volume, so the bars keep moving at volume 0 and no microphone permission is needed", "audio_direct", false, false,
