@@ -21,7 +21,7 @@ import static org.junit.Assert.*;
 @Config(manifest = Config.NONE, sdk = 35, qualifiers = "w412dp-h820dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ShapesVisualizerTest {
-    @Test public void shapesStepThroughTheOutlinesWithoutAudio() throws Exception {
+    @Test public void shapesHoldStillWithoutAudioAndDrawOnTheGpu() throws Exception {
         PreviewActivity activity = Robolectric.buildActivity(PreviewActivity.class).setup().visible().get();
         ShadowLooper.idleMainLooper();
         SpatchUi ui = (SpatchUi) ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
@@ -45,7 +45,7 @@ public class ShapesVisualizerTest {
             if (i == 20) first = (Integer) Reflect.get(disc, "morphTo");
             if (i % 100 == 99) save(bitmap, "shapes-" + i / 100);
         }
-        assertNotEquals("The fake pulse still moves on to new shapes", first, (int) (Integer) Reflect.get(disc, "morphTo"));
+        assertEquals("Without music to read, a song keeps its one shape", first, (int) (Integer) Reflect.get(disc, "morphTo"));
         // The GPU pass; Robolectric's Skia runs the shader in software once the canvas claims to be hardware.
         Canvas hardware = new Canvas(bitmap) { @Override public boolean isHardwareAccelerated() { return true; } };
         Bitmap art = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);

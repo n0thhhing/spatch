@@ -587,6 +587,11 @@ final class ArtworkViews {
     }
 
     /** The art in a circle, turning slowly, inside a sweep-coloured ring with bars radiating from it. */
+    /** Shape families for the Shapes style, as indexes into Rust's MORPHS: soft for quiet music, round lobes for
+     * bass, points for bright music, and polygons in between. */
+    private static final int MOOD_CALM = 0, MOOD_BASS = 1, MOOD_BRIGHT = 2, MOOD_MID = 3;
+    private static final int[][] MOODS = {{13, 11, 4}, {2, 6, 9, 0}, {5, 1, 12, 15}, {3, 10, 8, 14, 7}};
+
     final class Disc extends View {
         String url = "";
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
@@ -621,6 +626,10 @@ final class ArtworkViews {
         private float morph = 1f, morphTurn;
         private long morphAt;
         private String morphUrl = "";
+        /** The Shapes style's sense of the music: slow averages of the low end, the top and everything. */
+        private float moodLow, moodHigh, moodAll;
+        private int wantedShape = -1;
+        private long wantedAt;
         private final android.graphics.Rect seen = new android.graphics.Rect();
 
         Disc() {
@@ -691,13 +700,11 @@ final class ArtworkViews {
             path.close();
         }
 
-        /** The current shape's outline, pushed out by `pad` px plus `reach` px times the band level under each ray. */
-        private void shapeOutline(Path path, float cx, float cy, float pad, float reach, int bars) {
+        /** The current shape's outline, pushed out by `pad` px. */
+        private void shapeOutline(Path path, float cx, float cy, float pad) {
             for (int i = 0; i < 144; i++) {
                 double a = i / 144.0 * Math.PI * 2 + shapeTurn;
-                // The bands stay fixed on screen (bass at the top) while the shape turns under them.
-                int k = (int) ((a / (Math.PI * 2) + .25) % 1.0 * bars + bars) % bars;
-                float r = shapeR[i] * shapeSize + pad + (reach > 0 ? reach * Math.min(1f, level[k < bars / 2 ? k : bars - 1 - k]) : 0f);
+                float r = shapeR[i] * shapeSize + pad;
                 morphXy[2 * i] = cx + (float) Math.cos(a) * r;
                 morphXy[2 * i + 1] = cy + (float) Math.sin(a) * r;
             }
@@ -711,7 +718,7 @@ final class ArtworkViews {
         private void shapeCover(Canvas c, Bitmap b, Bitmap old, float fade, float cx, float cy) {
             boolean gpu = b != null && GpuFx.shaders(ui.prefs) && c.isHardwareAccelerated();
             if (old != null || !gpu) {
-                shapeOutline(shapePath, cx, cy, 0f, 0f, 72);
+                shapeOutline(shapePath, cx, cy, 0f);
                 c.save();
                 c.clipPath(shapePath);
                 if (b == null) {
@@ -725,7 +732,7 @@ final class ArtworkViews {
                 c.restore();
             }
             if (gpu && !shapeCoverGpu(c, b, fade, cx, cy)) {
-                shapeOutline(shapePath, cx, cy, 0f, 0f, 72);
+                shapeOutline(shapePath, cx, cy, 0f);
                 c.save();
                 c.clipPath(shapePath);
                 cover(c, b, cx, cy, shapeSize, Math.round(255 * fade));
@@ -845,16 +852,34 @@ final class ArtworkViews {
             int style = ui.prefs.getInt("viz", 0);
             boolean shapes = style == 4 && morphs.length > 1;
             if (shapes) {
-                // A strong kick moves to the next shape; quiet stretches still change every few seconds, and a new
-                // song changes it at once.
-                if (morphAt == 0) morphAt = now;
-                long gap = now - morphAt;
-                boolean newSong = !morphUrl.isEmpty() && !url.equals(morphUrl);
+                // The music picks the shape: its character (quiet, bass-heavy, bright or in between) chooses a
+                // family, and the song chooses which shape of that family, so each song has its own look.
+                int mood = MOOD_MID;
+                if (live) {
+                    float low = 0f, high = 0f, all = 0f;
+                    for (int i = 0; i < 36; i++) { all += level[i]; if (i < 9) low += level[i]; if (i >= 24) high += level[i]; }
+                    low /= 9f; high /= 12f; all /= 36f;
+                    // Slow averages, so a single hit can't flip the shape; only a change of passage does.
+                    float k = 1f - (float) Math.exp(-dt / 1.2f);
+                    moodLow += (low - moodLow) * k;
+                    moodHigh += (high - moodHigh) * k;
+                    moodAll += (all - moodAll) * k;
+                    mood = moodAll < .16f ? MOOD_CALM : moodHigh > moodLow * .8f ? MOOD_BRIGHT : moodLow > .42f ? MOOD_BASS : MOOD_MID;
+                }
+                int[] family = MOODS[mood];
+                int seed = url.hashCode() & 0x7fffffff;
+                int wanted = family[seed % family.length] % morphs.length;
+                boolean newSong = !url.equals(morphUrl);
                 morphUrl = url;
-                if (newSong || run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
+                if (wanted != wantedShape) { wantedShape = wanted; wantedAt = now; }
+                // A new song changes at once; within a song the new family must hold for a moment, and then the
+                // change lands on a kick (or after a little longer without one).
+                long held = now - wantedAt;
+                boolean change = wanted != morphTo && (newSong || held > 1200 && (Audio.kick > .55f || held > 2600));
+                if (change) {
                     morphFrom = morphTo;
-                    morphTo = (morphTo + 1) % morphs.length;
-                    morph = animate ? 0f : 1f;
+                    morphTo = wanted;
+                    morph = animate && morphAt != 0 ? 0f : 1f;
                     morphAt = now;
                 }
                 if (morph < 1f) morph = Math.min(1f, morph + dt / .45f);
@@ -969,9 +994,9 @@ final class ArtworkViews {
                 paint.setStrokeWidth(ui.dp(2.5f));
                 c.drawPath(contour, paint);
             } else if (shapes) {
-                // A second outline floats just outside the shape and rides the bands outward.
+                // A second outline floats just outside the shape and keeps its form; it only breathes with the bass.
                 if (morph < 1f) settling = true;
-                shapeOutline(contour, cx, cy, ui.dp(7), (bar - ui.dp(6)) * .55f, bars);
+                shapeOutline(contour, cx, cy, ui.dp(7));
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeJoin(Paint.Join.ROUND);
                 paint.setAlpha(64);

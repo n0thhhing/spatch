@@ -30,8 +30,10 @@ Equalizer & sound opens directly to a draggable 10-band curve with 0.1 dB fine a
 Advanced EQ uses Android DynamicsProcessing with 64 bands for headphone corrections, falling back to 32/10 bands or the device equalizer when needed. Advanced dynamics and channel balance need DynamicsProcessing; bass boost, virtualizer and insert reverb depend on the device’s effects. Settings reports unavailable effects instead of treating a successful toggle as proof of processing. Legacy mode may affect other apps’ audio. Spotify’s own session hooks provide detection without Wavelet’s cross-app DUMP/notification access setup. Acoustic results and manufacturer support still need testing on a physical phone.
 
 The **Visualizer** choice offers Bars, Ring, Off, Contour and Shapes, with a live preview under it. Shapes cuts the cover to Material 3 Expressive
-shapes (cookies, clovers, bursts, a flower, rounded polygons) and morphs to the next one on a strong kick, or every few
-seconds when the music can't be read. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
+shapes (cookies, clovers, bursts, a flower, rounded polygons) chosen by the music: soft cookies for quiet passages,
+round lobes for bass-heavy ones, points for bright ones and polygons in between, with each song picking its own shape
+from the family. The shape changes only when the music's character does, landing on a kick; when the music can't be
+read, each song keeps one shape. The outline around it keeps its form and breathes with the bass. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
 outer glow; otherwise the cover is clipped to the same outline. The play button and empty-state badges use the same
 cookie shapes.
 
