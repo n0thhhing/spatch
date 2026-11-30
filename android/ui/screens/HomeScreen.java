@@ -257,6 +257,7 @@ final class HomeScreen {
         if (!ui.pref("home_recent", true)) hidden = true;
         else if (!recent.isEmpty()) any |= shelf(page, "Recently played", recent, null);
         if (ui.pref("home_repeat", true)) any |= shelf(page, "On repeat", onRepeat, () -> ui.goFromLink(SpatchUi.STATS));
+        if (ui.pref("home_now", true)) any |= shelf(page, "Around this time", aroundNow, null);
         for (int c = 0; c < SpatchUi.SECTIONS.length; c++) {
             final int category = c;
             if (!ui.pref("home_shelf_" + c, true)) { hidden = true; continue; }
@@ -296,6 +297,8 @@ final class HomeScreen {
     List<MediaEntry> recent = new ArrayList<>();
     /** Songs from the phone's play log heard at least twice in the last four weeks, most played first. */
     List<MediaEntry> onRepeat = new ArrayList<>();
+    /** Songs from the play log usually played around this hour of the day. */
+    List<MediaEntry> aroundNow = new ArrayList<>();
     /** The play log's summary as last read, for the week card. */
     private String[] weekStats;
 
@@ -353,11 +356,17 @@ final class HomeScreen {
             long wall = System.currentTimeMillis();
             String[] stats = unpackStrings(SpatchUi.nativePlayStats(wall, java.util.TimeZone.getDefault().getOffset(wall)));
             List<MediaEntry> repeat = repeatFromLog(stats);
+            String[] hour = unpackStrings(SpatchUi.nativeAroundNow(wall, java.util.TimeZone.getDefault().getOffset(wall)));
+            List<MediaEntry> usual = new ArrayList<>();
+            for (int i = 0; hour != null && i + 4 < hour.length; i += 5) usual.add(new MediaEntry(hour[i + 1], hour[i + 2], hour[i], hour[i + 3], -1));
+            // Like On repeat, a shelf of one or two looks like a mistake.
+            if (usual.size() < 3) usual.clear();
             ui.post(() -> {
                 boolean weekChanged = stats != null && (weekStats == null || !stats[0].equals(weekStats[0]));
                 weekStats = stats;
-                if (repeat.equals(onRepeat) && !weekChanged) return;
+                if (repeat.equals(onRepeat) && usual.equals(aroundNow) && !weekChanged) return;
                 onRepeat = repeat;
+                aroundNow = usual;
                 if (ui.tab == SpatchUi.HOME && ui.playlist == null && ui.sheetClose == null) ui.showPage();
             });
             byte[] freshBytes = SpatchUi.nativeRecent();

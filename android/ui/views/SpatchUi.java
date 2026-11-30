@@ -75,6 +75,7 @@ public final class SpatchUi extends FrameLayout {
     static native byte[] nativeDownloads();
     static native void nativeRecordPlay(String uri, String title, String artist, String image, long at, long listenedMs);
     static native byte[] nativePlayStats(long nowMs, long zoneOffsetMs);
+    static native byte[] nativeAroundNow(long nowMs, long zoneOffsetMs);
     private static native long nativeDownloadsRevision();
     private static native long nativeDownloadsSet();
     static native String nativeDownload(String uri, int action, byte[] entry);

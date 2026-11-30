@@ -90,6 +90,35 @@ fn summary(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
     out
 }
 
+/// Songs played within an hour either side of this local time of day over the last 28 days, most played first, as
+/// uri, title, artist, image and plays each.
+fn around_now(log: &[String], now: i64, offset: i64, top: usize) -> Vec<String> {
+    use std::collections::HashMap;
+    let hour = |at: i64| (at + offset).rem_euclid(DAY) / 3_600_000;
+    let this = hour(now);
+    let mut songs: HashMap<&str, (usize, i64, &[String; FIELDS])> = HashMap::new();
+    for play in log.as_chunks::<FIELDS>().0 {
+        let Ok(at) = play[0].parse::<i64>() else { continue };
+        // Hours wrap at midnight, so 11 PM sits next to midnight.
+        let apart = (hour(at) - this).rem_euclid(24);
+        if now - at > 28 * DAY || (apart > 1 && apart < 23) {
+            continue;
+        }
+        let song = songs.entry(play[2].as_str()).or_insert((0, at, play));
+        song.0 += 1;
+        if at >= song.1 { song.1 = at; song.2 = play; }
+    }
+    let mut songs: Vec<_> = songs.into_values().collect();
+    songs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    songs.iter().take(top).flat_map(|(count, _, p)| [p[2].clone(), p[3].clone(), p[4].clone(), p[5].clone(), count.to_string()]).collect()
+}
+
+/// Songs you tend to play around this time of day, laid out as `around_now` describes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativeAroundNow(env: JNIEnv, _: JClass, now: jlong, offset: jlong) -> jbyteArray {
+    packed_strings(&env, &around_now(&parse(crate::cache::get(PLAYS)), now, offset, 12))
+}
+
 /// Logs one play once it has been listened to long enough to count, and again with its final time heard.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativeRecordPlay(
@@ -148,6 +177,18 @@ mod tests {
         }
         assert_eq!(log.len(), MOST * FIELDS);
         assert_eq!(log[2], "3", "the oldest plays were dropped");
+    }
+
+    #[test]
+    fn around_now_keeps_the_neighbouring_hours_across_midnight() {
+        let now = 30 * DAY + 23 * 3_600_000 + 1_800_000; // 11:30 PM
+        let mut log = Vec::new();
+        for (at, uri) in [(now - DAY, "late"), (now - 2 * DAY + 3_600_000, "midnight"), (now - DAY - 6 * 3_600_000, "evening"), (now - 40 * DAY, "old")] {
+            log = append(log, play(at, 3, uri, "X"));
+        }
+        let out = around_now(&log, now, 0, 12);
+        let uris: Vec<&str> = out.as_chunks::<5>().0.iter().map(|s| s[0].as_str()).collect();
+        assert_eq!(uris, ["late", "midnight"]);
     }
 
     #[test]
