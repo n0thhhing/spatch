@@ -86,6 +86,7 @@ static LIKED_WORKING: Mutex<Option<String>> = Mutex::new(None);
 pub extern "system" fn Java_spatch_CoreBridge_nativeResetSession(_: JNIEnv, _: JClass) {
     bridge::reset_session(|| {
         stop_watching_playlist();
+        plays::forget();
         crate::cache::set_account(None);
         crate::spotify::downloads::reset();
         *USERNAME.lock().unwrap() = None;
@@ -185,6 +186,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeConnect(_: JNIEnv, _: JClass) 
             Ok(bytes) => {
                 if let Ok(now) = player::NowPlaying::decode(bytes) {
                     learn_username(&now.context);
+                    plays::observe(&now);
                     {
                         let mut state = PLAYER.lock().unwrap();
                         state.0 += 1;
@@ -382,6 +384,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativePlayFrom(mut env: JNIEnv, _: J
             let mut state = PLAYER.lock().unwrap();
             if let Some(now) = &mut state.1 {
                 crate::demo::apply(now, command);
+                plays::observe(now);
                 state.0 += 1;
                 true
             } else {
@@ -627,6 +630,7 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeCommand(mut env: JNIEnv, _: JC
             let mut state = PLAYER.lock().unwrap();
             if let Some(now) = &mut state.1 {
                 crate::demo::apply(now, command);
+                plays::observe(now);
                 state.0 += 1;
                 true
             } else {

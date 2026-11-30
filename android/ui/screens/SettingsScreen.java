@@ -302,7 +302,7 @@ final class SettingsScreen {
 
             LinearLayout storage = ui.controls.card(page, "Storage");
             cacheRow(storage);
-            ui.controls.toggle(storage, "Keep a play log", "Songs you play for 30 seconds are noted on this phone, for Your listening and Home's On repeat. Never sent anywhere", "play_log", true, false);
+            ui.controls.toggle(storage, "Keep a play log", "Songs you play for 30 seconds are noted on this phone, for Your listening and Home's On repeat. Never sent anywhere", "play_log", true, false, () -> SpatchUi.nativePlayLog(ui.pref("play_log", true)));
             ui.controls.settingsAction(storage, "Clear play log", "Forget every play noted on this phone for this account", () ->
                 ui.sheet("Clear play log?", "Your listening, On repeat and Around this time start again from nothing", new String[]{"Clear", "Cancel"}, pick -> {
                     if (pick != 0) return;

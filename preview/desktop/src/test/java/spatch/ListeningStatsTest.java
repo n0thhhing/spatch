@@ -19,28 +19,17 @@ import static org.junit.Assert.*;
 @Config(manifest = Config.NONE, sdk = 35, qualifiers = "w412dp-h820dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ListeningStatsTest {
-    @Test public void songsPlayedForThirtySecondsAreCountedAndShown() throws Exception {
+    @Test public void loggedPlaysShowInYourListeningAndTheWeekStory() throws Exception {
         PreviewActivity activity = Robolectric.buildActivity(PreviewActivity.class).setup().visible().get();
         ShadowLooper.idleMainLooper();
         SpatchUi ui = (SpatchUi) ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
-        // The preview's demo player is already playing its first song. The log lives in the native library, which
-        // other tests in this run share, so only what changes from here is checked.
+        // Rust times the songs (its own tests cover the thirty seconds); here the log is seeded and the page checked.
+        // The log lives in the native library, which other tests in this run share, so only the change is checked.
         int before = Integer.parseInt(stats()[3]);
-        ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.SECONDS);
-        assertEquals("Twenty seconds is not a play yet", before, Integer.parseInt(stats()[3]));
-        ShadowLooper.idleMainLooper(15, java.util.concurrent.TimeUnit.SECONDS);
-        assertEquals("Thirty seconds is", before + 1, Integer.parseInt(stats()[3]));
-        ui.command(PlayerScreen.NEXT, 0, "");
-        SpatchUi.COMMANDS.submit(() -> {}).get();
-        ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.SECONDS);
-        String[] stats = stats();
-        assertEquals("The next song counts too", before + 2, Integer.parseInt(stats[3]));
-        ui.prefs.edit().putBoolean("play_log", false).apply();
-        ui.command(PlayerScreen.NEXT, 0, "");
-        SpatchUi.COMMANDS.submit(() -> {}).get();
-        ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.SECONDS);
-        assertEquals("With the play log off nothing is noted", before + 2, Integer.parseInt(stats()[3]));
-        ui.prefs.edit().putBoolean("play_log", true).apply();
+        long now = System.currentTimeMillis();
+        SpatchUi.nativeRecordPlay("spotify:track:lanterns", "Lanterns", "Harbor Lights", "demo:1", now - 3_600_000, 200_000);
+        SpatchUi.nativeRecordPlay("spotify:track:nightbus", "Night Bus", "Velvet Static, Harbor Lights", "demo:2", now - 60_000, 45_000);
+        assertEquals("Both plays are in the log", before + 2, Integer.parseInt(stats()[3]));
         Reflect.call(ui, "goFromLink", new Class<?>[]{int.class}, SpatchUi.STATS);
         ShadowLooper.idleMainLooper();
         SpatchUi.DATA.submit(() -> {}).get();

@@ -9,6 +9,80 @@ const FIELDS: usize = 6;
 /// About a year of steady listening; the oldest plays go first.
 const MOST: usize = 4000;
 const DAY: i64 = 86_400_000;
+/// Spotify counts a stream after 30 seconds; so does the log.
+const COUNTS_AFTER: i64 = 30_000;
+
+/// The song being timed: what it is, when it started, how long it has actually played, and since when it has been
+/// playing uninterrupted (None while paused).
+struct Heard {
+    uri: String,
+    title: String,
+    artist: String,
+    image: String,
+    started: i64,
+    heard: i64,
+    saved: i64,
+    since: Option<i64>,
+}
+
+static HEARD: std::sync::Mutex<Option<Heard>> = std::sync::Mutex::new(None);
+static LOGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+impl Heard {
+    fn play(&self) -> [String; FIELDS] {
+        [self.started.to_string(), self.heard.to_string(), self.uri.clone(), self.title.clone(), self.artist.clone(), self.image.clone()]
+    }
+}
+
+/// Advances the timing by one player state at `wall` (ms since the epoch). Returns the play to write when a song that
+/// has counted pauses, stops or gives way to another; writing it again later just updates its time heard.
+fn step(heard: &mut Option<Heard>, uri: &str, title: &str, artist: &str, image: &str, playing: bool, wall: i64) -> Option<[String; FIELDS]> {
+    if let Some(song) = heard.as_mut() {
+        if let Some(since) = song.since.take() {
+            // A gap longer than a few hours is the phone asleep, not listening.
+            song.heard += (wall - since).clamp(0, 3 * 3_600_000);
+        }
+    }
+    let mut out = None;
+    if heard.as_ref().map_or(true, |song| song.uri != uri) {
+        if let Some(song) = heard.take().filter(|song| song.heard >= COUNTS_AFTER && song.heard != song.saved) {
+            out = Some(song.play());
+        }
+        if !uri.is_empty() {
+            *heard = Some(Heard { uri: uri.into(), title: String::new(), artist: String::new(), image: String::new(), started: wall, heard: 0, saved: 0, since: None });
+        }
+    } else if let Some(song) = heard.as_mut().filter(|song| !playing && song.heard >= COUNTS_AFTER && song.heard != song.saved) {
+        song.saved = song.heard;
+        out = Some(song.play());
+    }
+    if let Some(song) = heard.as_mut() {
+        (song.title, song.artist, song.image) = (title.into(), artist.into(), image.into());
+        if playing {
+            song.since = Some(wall);
+        }
+    }
+    out
+}
+
+/// Times the song in this player state, and logs it once it has counted. Called with every new player state.
+pub(super) fn observe(now: &crate::spotify::player::NowPlaying) {
+    let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let play = step(&mut HEARD.lock().unwrap(), &now.uri, &now.title, &now.artist, &now.image, now.playing && !now.buffering, wall);
+    if let Some(play) = play.filter(|_| LOGGING.load(std::sync::atomic::Ordering::Relaxed)) {
+        crate::cache::update(PLAYS, |log| crate::packed::encode(&append(parse(log), play)));
+    }
+}
+
+/// Forgets the song being timed, when the account changes.
+pub(super) fn forget() {
+    *HEARD.lock().unwrap() = None;
+}
+
+/// Turns the play log on or off (Settings → Keep a play log).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_spatch_SpatchUi_nativePlayLog(_: JNIEnv, _: JClass, on: jboolean) {
+    LOGGING.store(on != 0, std::sync::atomic::Ordering::Relaxed);
+}
 
 fn parse(bytes: Option<Vec<u8>>) -> Vec<String> {
     bytes.and_then(|bytes| crate::packed::decode(&bytes)).filter(|f| f.len() % FIELDS == 0).unwrap_or_default()
@@ -195,6 +269,27 @@ mod tests {
         let out = around_now(&log, now, 0, 12);
         let uris: Vec<&str> = out.as_chunks::<5>().0.iter().map(|s| s[0].as_str()).collect();
         assert_eq!(uris, ["late", "midnight"]);
+    }
+
+    #[test]
+    fn a_song_counts_after_thirty_seconds_of_actual_play() {
+        let mut heard = None;
+        assert!(step(&mut heard, "a", "A", "X", "", true, 0).is_none());
+        // Paused at 20 s: not a play yet.
+        assert!(step(&mut heard, "a", "A", "X", "", false, 20_000).is_none());
+        // A long pause doesn't count; ten more seconds of play make thirty.
+        assert!(step(&mut heard, "a", "A", "X", "", true, 600_000).is_none());
+        let paused = step(&mut heard, "a", "A", "X", "", false, 610_000).expect("thirty seconds heard");
+        assert_eq!(&paused[..3], ["0", "30000", "a"]);
+        // Repeated paused states write nothing new.
+        assert!(step(&mut heard, "a", "A", "X", "", false, 615_000).is_none());
+        // Playing on and then changing song writes the full time.
+        step(&mut heard, "a", "A", "X", "", true, 620_000);
+        let done = step(&mut heard, "b", "B", "Y", "", true, 650_000).expect("the first song ends");
+        assert_eq!(&done[..3], ["0", "60000", "a"]);
+        // A skipped song never counts.
+        assert!(step(&mut heard, "c", "C", "Z", "", true, 655_000).is_none());
+        assert!(step(&mut heard, "d", "D", "Z", "", true, 660_000).is_none());
     }
 
     #[test]
