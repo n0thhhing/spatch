@@ -723,12 +723,16 @@ final class SettingsScreen {
         clear.setLayoutParams(ui.lp(-2, ui.dp(40)));
         LinearLayout line = ui.controls.row(box, "Artwork cache", "Counting…", clear);
         TextView size = (TextView) ((LinearLayout) line.getChildAt(0)).getChildAt(1);
+        // Nothing to clear until the count says there is something.
+        java.util.function.Consumer<Boolean> clearable = on -> { clear.setEnabled(on); clear.setAlpha(on ? 1f : .45f); };
+        clearable.accept(false);
         ui.submit(SpatchUi.PLAYLISTS, () -> {
             long bytes = 0;
             java.io.File[] files = CoreBridge.cacheDir == null ? null : CoreBridge.cacheDir.listFiles();
             if (files != null) for (java.io.File f : files) bytes += f.length();
             final String text = bytes < 1024 * 1024 ? (bytes / 1024) + " KB" : String.format(java.util.Locale.ROOT, "%.1f MB", bytes / 1048576.0);
-            ui.post(() -> size.setText(text + " of saved covers; they download again when needed"));
+            final boolean any = bytes > 0;
+            ui.post(() -> { size.setText(text + " of saved covers; they download again when needed"); clearable.accept(any); });
         });
         ui.tappable(clear, "Clear the artwork cache", () -> ui.submit(SpatchUi.PLAYLISTS, () -> {
             java.io.File[] files = CoreBridge.cacheDir == null ? null : CoreBridge.cacheDir.listFiles();
@@ -737,6 +741,7 @@ final class SettingsScreen {
                 SpatchUi.IMAGES.evictAll();
                 ui.failed.clear();
                 size.setText("0 KB of saved covers; they download again when needed");
+                clearable.accept(false);
                 ui.toast("Artwork cache cleared");
                 SpatchUi.invalidateArt(ui);
             });
