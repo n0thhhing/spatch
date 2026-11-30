@@ -151,7 +151,7 @@ final class SoundSettings {
         EqualizerFaders faders = new EqualizerFaders();
         graph.setVisibility(eqFadersMode ? View.GONE : View.VISIBLE);
         faders.setVisibility(eqFadersMode ? View.VISIBLE : View.GONE);
-        TextView preset = ui.pill(eqPresetName() + "  ⌄", () -> {});
+        TextView preset = ui.pill(eqPresetName() + "  ▾", () -> {});
         eqToolbarButton(preset);
         toolbar.addView(preset, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
         TextView[] viewToggle = new TextView[1];
@@ -196,20 +196,25 @@ final class SoundSettings {
         final android.widget.SeekBar[] fine = {null};
         graph.selection = faders.selection = () -> {
             editor.removeAllViews();
-            TextView band = ui.text(eqFrequency(eqSelectedBand) + "  ⌄", 15, () -> ui.ink, true);
-            band.setPadding(ui.dp(18), 0, ui.dp(18), 0);
+            TextView band = ui.text(eqFrequency(eqSelectedBand) + "  ▾", 15, () -> ui.ink, true);
+            band.setGravity(Gravity.CENTER_VERTICAL);
+            band.setPadding(ui.dp(16), 0, ui.dp(14), 0);
+            // A tonal chip, so the band reads as something to tap rather than a caption under the graph.
+            ui.bgRound(band, 18, () -> SpatchUi.blend(ui.surfHi, ui.accent, .14f));
             ui.tappable(band, "Choose frequency band", () -> {
                 String[] names = new String[10];
                 for (int i = 0; i < names.length; i++) names[i] = eqFrequency(i) + " · " + audioNumber(Audio.gain(ui.prefs, i), "dB");
                 ui.sheet("Frequency band", "Choose a band, or drag on the EQ", names, pick -> { graph.select(pick); faders.invalidate(); });
             });
-            editor.addView(band, ui.fill(ui.dp(42)));
+            LinearLayout.LayoutParams chip = ui.lp(-2, ui.dp(36));
+            chip.setMargins(ui.dp(14), ui.dp(4), 0, ui.dp(2));
+            editor.addView(band, chip);
             fine[0] = audioSlider(editor, "Fine adjustment", "eq_band_" + eqSelectedBand, -12, 12, 0, .1f, "dB", true,
-                () -> { graph.invalidate(); faders.invalidate(); preset.setText(eqPresetName() + "  ⌄"); });
+                () -> { graph.invalidate(); faders.invalidate(); preset.setText(eqPresetName() + "  ▾"); });
         };
         graph.edit = faders.edit = () -> {
             if (fine[0] != null) fine[0].setProgress(Math.round((Audio.gain(ui.prefs, eqSelectedBand) + 12) * 10));
-            preset.setText(eqPresetName() + "  ⌄");
+            preset.setText(eqPresetName() + "  ▾");
             faders.invalidate();
             graph.invalidate();
         };
