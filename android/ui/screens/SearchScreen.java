@@ -339,6 +339,8 @@ final class SearchScreen {
         words.addView(sub);
         front.addView(words, ui.weight());
         if (isTrack(e.uri) && ms > 0) front.addView(ui.text(SpatchUi.time(ms), 13, () -> ui.inkDim, false));
+        // The same menu the rows below offer, so the best match is never the one result without it.
+        front.addView(ui.iconButton(ui.icon("more", () -> ui.inkDim), "More options", () -> searchActions(e)), ui.lp(ui.dp(40), ui.dp(40)));
         card.addView(front, new FrameLayout.LayoutParams(-1, -2));
         ui.tappable(card, e.title, .98f, () -> {
             rememberSearch(searchQuery);
@@ -382,7 +384,7 @@ final class SearchScreen {
             TextView tile = ui.text(mood, 17, () -> ui.ink, true);
             tile.setGravity(Gravity.BOTTOM | Gravity.START);
             tile.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-            android.graphics.drawable.GradientDrawable bg = ui.bgRound(tile, 20, () -> SpatchUi.blend(ui.surfHi, android.graphics.Color.HSVToColor(new float[]{hue, .55f, ui.dark ? .55f : .85f}), .6f));
+            tile.setBackground(new MoodTile(hue, SpatchUi.nativeGeometry("morph" + (i * 5 % 16)), (seeded.nextFloat() - .5f) * 50f));
             tile.setElevation(ui.dp(2));
             float tilt = (seeded.nextFloat() - .5f) * 5f;
             tile.setRotation(tilt);
@@ -407,6 +409,61 @@ final class SearchScreen {
             }
         }
         return board;
+    }
+
+    /**
+     * A mood tile's face: a diagonal wash of its hue with one Material shape tucked into the top corner, tilted and
+     * cut off by the tile's edge like a sticker. Colours are read on every draw, so theme changes need no hook.
+     */
+    private final class MoodTile extends android.graphics.drawable.Drawable {
+        private final int hue;
+        private final float[] shape;
+        private final float turn;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path clip = new android.graphics.Path(), sticker = new android.graphics.Path();
+        private final android.graphics.RectF box = new android.graphics.RectF();
+        private android.graphics.Shader wash;
+        private int washFor;
+
+        MoodTile(int hue, float[] shape, float turn) { this.hue = hue; this.shape = shape; this.turn = turn; }
+
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            int base = SpatchUi.blend(ui.surfHi, android.graphics.Color.HSVToColor(new float[]{hue, .55f, ui.dark ? .55f : .85f}), .6f);
+            int deep = SpatchUi.blend(base, android.graphics.Color.HSVToColor(new float[]{(hue + 24) % 360, .7f, ui.dark ? .4f : .7f}), .45f);
+            box.set(b);
+            float r = ui.dp(20);
+            clip.rewind();
+            clip.addRoundRect(box, r, r, android.graphics.Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            if (wash == null || washFor != base) {
+                wash = new android.graphics.LinearGradient(b.left, b.top, b.right, b.bottom, base, deep, android.graphics.Shader.TileMode.CLAMP);
+                washFor = base;
+            }
+            paint.setShader(wash);
+            c.drawRect(box, paint);
+            paint.setShader(null);
+            if (shape != null && shape.length > 2) {
+                float size = Math.min(b.width(), b.height()) * .62f;
+                sticker.rewind();
+                for (int i = 0; i + 1 < shape.length; i += 2) {
+                    if (i == 0) sticker.moveTo(shape[i] * size, shape[i + 1] * size); else sticker.lineTo(shape[i] * size, shape[i + 1] * size);
+                }
+                sticker.close();
+                c.translate(b.right - size * .35f, b.top + size * .4f);
+                c.rotate(turn);
+                paint.setColor(SpatchUi.blend(base, 0xffffffff, ui.dark ? .16f : .3f));
+                c.drawPath(sticker, paint);
+            }
+            c.restore();
+        }
+
+        @Override protected void onBoundsChange(android.graphics.Rect bounds) { wash = null; }
+        @Override public void getOutline(android.graphics.Outline outline) { outline.setRoundRect(getBounds(), ui.dp(20)); }
+        @Override public void setAlpha(int alpha) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     /** Long-press on a result: songs and episodes can play or queue; lists, albums and artists get the library menu. */
