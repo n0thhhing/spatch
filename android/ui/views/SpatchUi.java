@@ -699,6 +699,16 @@ public final class SpatchUi extends FrameLayout {
                     view.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
                 return false;
             });
+        } else {
+            // With Reduce motion there is no squeeze, so a press shows as a brief dim instead, back to the view's own
+            // opacity (a dimmed button stays dimmed) when it lifts.
+            final float[] was = {1f};
+            v.setOnTouchListener((view, e) -> {
+                int a = e.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) { was[0] = view.getAlpha(); view.setAlpha(was[0] * .6f); }
+                else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) view.setAlpha(was[0]);
+                return false;
+            });
         }
     }
 
