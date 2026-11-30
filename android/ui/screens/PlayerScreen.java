@@ -231,11 +231,14 @@ final class PlayerScreen {
                 }
             }
             // Cover, title and controls on the left; the lyrics, with the top buttons above them, take the right.
-            col.setPadding(ui.dp(18) + ui.inset.left, ui.dp(2) + ui.inset.top, ui.dp(10), ui.dp(4) + ui.inset.bottom);
+            // The same layout whichever way the phone is turned: both sides clear the camera hole equally, and the
+            // status bar this screen hides takes no room (its inset may still be counted when the player opens).
+            int side = Math.max(ui.inset.left, ui.inset.right);
+            col.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + ui.inset.bottom);
             LinearLayout split = ui.row();
             split.addView(col, new LinearLayout.LayoutParams(0, -1, 1f));
             sideColumn = ui.column();
-            sideColumn.setPadding(ui.dp(10), ui.dp(6) + ui.inset.top, ui.dp(18) + ui.inset.right, ui.dp(8) + ui.inset.bottom);
+            sideColumn.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + ui.inset.bottom);
             split.addView(sideColumn, new LinearLayout.LayoutParams(0, -1, 1.15f));
             ui.player.addView(split, new FrameLayout.LayoutParams(-1, -1));
         } else {
