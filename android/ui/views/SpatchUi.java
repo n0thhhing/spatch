@@ -1214,7 +1214,8 @@ public final class SpatchUi extends FrameLayout {
         fade.setBackground(fadeBg);
         colored(fade, () -> fadeBg.setColors(new int[]{bg & 0x00ffffff, (bg & 0x00ffffff) | 0xd8000000, bg, bg}));
         addView(fade, new LayoutParams(-1, dockRoom() + dp(20), Gravity.BOTTOM));
-        if (landscape() || dockUi.frosted) fade.setVisibility(GONE); // no fade when frosted glass blurs the page itself
+        // Sideways there's no bottom bar to fade into; frosted bars keep the fade too, so lists still dim around them.
+        if (landscape()) fade.setVisibility(GONE);
         // Edge-to-edge top fade so scrolled content softens behind the clock/icons without a hard solid bar. It has to
         // be mostly opaque behind the status bar itself, or headings scrolled under it read through the icons.
         View scrim = new View(activity);
