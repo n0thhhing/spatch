@@ -27,7 +27,12 @@ float edge(float ang) {
   int i = wrap(raw);
   int i0 = wrap(i - 1), i2 = wrap(i + 1), i3 = wrap(i + 2);
   float r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+  // The walk can stop once it has passed the last packed vector it needs.
+  int hi = i3 > i2 ? i3 : i2;
+  hi = hi > i ? hi : i;
+  int last = (hi > i0 ? hi : i0) / 4;
   for (int v = 0; v < 36; v++) {
+    if (v > last) break;
     if (v == i0 / 4) r0 = ray(radii[v], i0 - v * 4);
     if (v == i / 4) r1 = ray(radii[v], i - v * 4);
     if (v == i2 / 4) r2 = ray(radii[v], i2 - v * 4);
