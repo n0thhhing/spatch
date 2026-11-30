@@ -708,7 +708,8 @@ final class ArtworkViews {
          * accent light and an outer glow; otherwise the cover is clipped to the smoothed outline.
          */
         private void shapeCover(Canvas c, Bitmap b, Bitmap old, float fade, float cx, float cy) {
-            if (old != null || b == null || !GpuFx.shaders(ui.prefs) || !c.isHardwareAccelerated() || !shapeCoverGpu(c, b, fade, cx, cy)) {
+            boolean gpu = b != null && GpuFx.shaders(ui.prefs) && c.isHardwareAccelerated();
+            if (old != null || !gpu) {
                 shapeOutline(shapePath, cx, cy, 0f, 0f, 72);
                 c.save();
                 c.clipPath(shapePath);
@@ -717,8 +718,16 @@ final class ArtworkViews {
                     c.drawCircle(cx, cy, shapeSize, paint);
                 } else {
                     if (old != null) cover(c, old, cx, cy, shapeSize, 255);
-                    cover(c, b, cx, cy, shapeSize, Math.round(255 * fade));
+                    // With the shader, the new cover (and its glow) fades in over the old one instead.
+                    if (!gpu) cover(c, b, cx, cy, shapeSize, Math.round(255 * fade));
                 }
+                c.restore();
+            }
+            if (gpu && !shapeCoverGpu(c, b, fade, cx, cy)) {
+                shapeOutline(shapePath, cx, cy, 0f, 0f, 72);
+                c.save();
+                c.clipPath(shapePath);
+                cover(c, b, cx, cy, shapeSize, Math.round(255 * fade));
                 c.restore();
             }
         }
