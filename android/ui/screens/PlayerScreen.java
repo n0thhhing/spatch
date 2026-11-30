@@ -205,9 +205,10 @@ final class PlayerScreen {
     void fitInsets(android.graphics.Rect inset) {
         if (playerCol == null) return;
         if (playerSide != null) {
-            // The same layout whichever way the phone is turned: both sides clear the camera hole equally, and the
-            // status bar this screen hides takes no room.
-            int side = Math.max(inset.left, inset.right);
+            // The same layout whichever way the phone is turned: both sides clear the camera hole equally (or, by
+            // choice, neither does and the player uses the whole width), and the status bar this screen hides takes no
+            // room.
+            int side = ui.pref("player_full_width", false) ? 0 : Math.max(inset.left, inset.right);
             playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + inset.bottom);
             playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + inset.bottom);
         } else {
