@@ -10,8 +10,8 @@ const FIELDS: usize = 6;
 const MOST: usize = 4000;
 const DAY: i64 = 86_400_000;
 
-fn load() -> Vec<String> {
-    crate::cache::get(PLAYS).and_then(|bytes| crate::packed::decode(&bytes)).filter(|f| f.len() % FIELDS == 0).unwrap_or_default()
+fn parse(bytes: Option<Vec<u8>>) -> Vec<String> {
+    bytes.and_then(|bytes| crate::packed::decode(&bytes)).filter(|f| f.len() % FIELDS == 0).unwrap_or_default()
 }
 
 /// Adds a play, or updates the time heard if it is the same play (same song, same start) as the last one logged.
@@ -97,13 +97,13 @@ pub extern "system" fn Java_spatch_SpatchUi_nativeRecordPlay(
     }
     let play = [at.to_string(), listened.to_string(), uri, read(&mut env, &title).unwrap_or_default(),
         read(&mut env, &artist).unwrap_or_default(), read(&mut env, &image).unwrap_or_default()];
-    crate::cache::put(PLAYS, &crate::packed::encode(&append(load(), play)));
+    crate::cache::update(PLAYS, |log| crate::packed::encode(&append(parse(log), play)));
 }
 
 /// The listening summary for the stats page, laid out as `summary` describes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativePlayStats(env: JNIEnv, _: JClass, now: jlong, offset: jlong) -> jbyteArray {
-    packed_strings(&env, &summary(&load(), now, offset, 5))
+    packed_strings(&env, &summary(&parse(crate::cache::get(PLAYS)), now, offset, 5))
 }
 
 #[cfg(test)]

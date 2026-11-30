@@ -122,6 +122,21 @@ pub fn get(key: &str) -> Option<Vec<u8>> {
     ANSWERS.lock().unwrap().as_ref()?.get(key)
 }
 
+/// Replaces `key`'s value with `change` of the current one, read and staged under one lock so an account switch
+/// can't land in between and carry one account's value into the other's.
+pub fn update(key: &str, change: impl FnOnce(Option<Vec<u8>>) -> Vec<u8>) {
+    let (value, pending) = {
+        let mut state = ANSWERS.lock().unwrap();
+        let cache = state.get_or_insert_with(Answers::default);
+        let value = change(cache.get(key));
+        let pending = cache.stage_put(key, &value);
+        (value, pending)
+    };
+    if let Some(pending) = pending {
+        pending.flush(key, &value);
+    }
+}
+
 /// Where the answers live (the app's cache folder).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_spatch_SpatchUi_nativeCacheDir(mut env: JNIEnv, _: JClass, dir: JString) {
