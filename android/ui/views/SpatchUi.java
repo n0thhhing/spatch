@@ -388,7 +388,7 @@ public final class SpatchUi extends FrameLayout {
         return Math.max(bars, Math.min(safe, reach + dp(6) - dp(18)));
     }
 
-    private void applyPendingInsets() {
+    void applyPendingInsets() {
         if (pendingInsets == null || sheetClose != null || creation.createOverlay != null || playerOpen
                 || playerScreen.queuePanel != null || accountMenu != null || findFocus() instanceof android.widget.EditText) return;
         inset.set(pendingInsets);

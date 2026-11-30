@@ -166,6 +166,10 @@ final class PlayerScreen {
         for (Bars b : ui.controls.attachedBars) b.invalidate();
         if (ui.heroWave != null) ui.heroWave.invalidate(); // it stops asking for frames while covered
         if (ui.mArt != null) ui.mArt.invalidate();
+        // Screen edges that changed while the player was open (turning the phone, the status bar it hid coming back)
+        // were held back; apply them once it has slid away, not whenever the slow background poll next runs, or the
+        // page shows with the clock over its top.
+        ui.postDelayed(ui::applyPendingInsets, ui.motion() ? 320 : 0);
     }
 
     static int sungUpTo(Lyrics l, int line, long now) {
