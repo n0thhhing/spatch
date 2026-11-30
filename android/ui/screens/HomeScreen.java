@@ -362,7 +362,7 @@ final class HomeScreen {
             // Like On repeat, a shelf of one or two looks like a mistake.
             if (usual.size() < 3) usual.clear();
             ui.post(() -> {
-                boolean weekChanged = stats != null && (weekStats == null || !stats[0].equals(weekStats[0]));
+                boolean weekChanged = stats != null && stats.length > 0 && (weekStats == null || weekStats.length == 0 || !stats[0].equals(weekStats[0]));
                 weekStats = stats;
                 if (repeat.equals(onRepeat) && usual.equals(aroundNow) && !weekChanged) return;
                 onRepeat = repeat;

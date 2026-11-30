@@ -150,7 +150,7 @@ final class ArtworkViews {
                 if (!ui.motion() || Math.abs(target - cookieMix) < .004f) cookieMix = target;
                 else {
                     cookieMix += (target - cookieMix) * .14f;
-                    if (isShown()) postInvalidateOnAnimation();
+                    if (isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
                 }
             }
             Bitmap b = ui.art(url, w > ui.dp(200) || h > ui.dp(190) ? 440 : 180);
@@ -837,10 +837,11 @@ final class ArtworkViews {
             if (shapes) {
                 // A strong kick moves to the next shape; quiet stretches still change every few seconds, and a new
                 // song changes it at once.
+                if (morphAt == 0) morphAt = now;
                 long gap = now - morphAt;
-                boolean newSong = !url.equals(morphUrl);
+                boolean newSong = !morphUrl.isEmpty() && !url.equals(morphUrl);
                 morphUrl = url;
-                if (newSong && morphAt != 0 || run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
+                if (newSong || run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
                     morphFrom = morphTo;
                     morphTo = (morphTo + 1) % morphs.length;
                     morph = animate ? 0f : 1f;
@@ -974,9 +975,14 @@ final class ArtworkViews {
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
             boolean reactiveStyle = style == 0 || style == 3 || style == 4;
-            if (run && audio && reactiveStyle) Audio.want();
-            if ((run || (settling && reactiveStyle)) && isShown() && getWindowVisibility() == VISIBLE) {
-                if (reactiveStyle) postInvalidateOnAnimation();
+            // Another Disc (the Settings preview) can sit under the player or a sheet; there it neither listens nor
+            // animates, and only looks in now and then to wake up once it is uncovered.
+            boolean covered = this != ui.disc && (ui.playerOpen || ui.sheetClose != null || ui.playlist != null);
+            boolean onScreen = isShown() && getWindowVisibility() == VISIBLE;
+            if (run && audio && reactiveStyle && !covered) Audio.want();
+            if ((run || (settling && reactiveStyle)) && onScreen) {
+                if (covered) postInvalidateDelayed(400);
+                else if (reactiveStyle) postInvalidateOnAnimation();
                 else postInvalidateDelayed(16);
             }
         }
