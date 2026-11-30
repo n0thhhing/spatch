@@ -564,8 +564,20 @@ final class ArtworkViews {
         private long fadeAt, lastFrame;
         private float bassBreath;
         private final float[] level = new float[36], ringTargets = new float[36];
+        /** The Shapes style's outlines from Rust ("morph0", "morph1", ...), 72 unit points each. */
+        private final float[][] morphs;
+        private final float[] morphXy = new float[144];
+        private int morphFrom, morphTo;
+        private float morph = 1f, morphTurn;
+        private long morphAt;
 
-        Disc() { super(ui.activity); setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO); }
+        Disc() {
+            super(ui.activity);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            java.util.ArrayList<float[]> found = new java.util.ArrayList<>();
+            for (float[] g; (g = SpatchUi.nativeGeometry("morph" + found.size())) != null && g.length > 0; ) found.add(g);
+            morphs = found.toArray(new float[0][]);
+        }
 
         private void cover(Canvas c, Bitmap b, float cx, float cy, float radius, int alpha) {
             float k = Math.max(radius * 2 / b.getWidth(), radius * 2 / b.getHeight());
@@ -709,7 +721,7 @@ final class ArtworkViews {
                 sweepCy = cy;
                 sweep = new SweepGradient(cx, cy, new int[]{ui.accent, ui.accent2, ui.accent, ui.accent2, ui.accent}, null);
             }
-            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour.
+            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing shapes.
             int style = ui.prefs.getInt("viz", 0);
             paint.setShader(sweep);
             paint.setStyle(Paint.Style.STROKE);
@@ -788,11 +800,59 @@ final class ArtworkViews {
                 paint.setAlpha(255);
                 paint.setStrokeWidth(ui.dp(2.5f));
                 c.drawPath(contour, paint);
+            } else if (style == 4 && morphs.length > 1) {
+                // A strong kick moves to the next shape; quiet stretches still change every few seconds.
+                long gap = now - morphAt;
+                if (run && (gap > (live ? 6000 : 2600) || live && gap > 1400 && Audio.kick > .55f)) {
+                    morphFrom = morphTo;
+                    morphTo = (morphTo + 1) % morphs.length;
+                    morph = animate ? 0f : 1f;
+                    morphAt = now;
+                }
+                if (morph < 1f) { morph = Math.min(1f, morph + dt / .45f); settling = true; }
+                if (run) morphTurn = (morphTurn + dt * (.15f + .9f * bassBreath)) % (float) (Math.PI * 2);
+                float e = morph * morph * (3f - 2f * morph);
+                float[] from = morphs[morphFrom], to = morphs[morphTo];
+                float baseR = ring + ui.dp(8), span = (bar - ui.dp(6)) * .92f * (1f + bassBreath * .5f);
+                for (int i = 0; i < 72; i++) {
+                    float x = from[2 * i] + (to[2 * i] - from[2 * i]) * e, y = from[2 * i + 1] + (to[2 * i + 1] - from[2 * i + 1]) * e;
+                    // Both shapes sample the same angles, so the morph only changes each point's radius.
+                    float depth = Math.max(0f, Math.min(1f, ((float) Math.hypot(x, y) - .55f) / .45f));
+                    double a = i / 72.0 * Math.PI * 2 + morphTurn;
+                    // The bars' bands stay fixed on screen (bass at the top) while the shape turns under them.
+                    int k = (int) ((a + Math.PI / 2) / (Math.PI * 2) * 72) % 72;
+                    float r = baseR + span * (.6f * depth + .4f * Math.min(1f, level[k < half ? k : bars - 1 - k]));
+                    morphXy[2 * i] = cx + (float) Math.cos(a) * r;
+                    morphXy[2 * i + 1] = cy + (float) Math.sin(a) * r;
+                }
+                contour.rewind();
+                contour.moveTo((morphXy[142] + morphXy[0]) * .5f, (morphXy[143] + morphXy[1]) * .5f);
+                for (int i = 0; i < 72; i++) {
+                    int n = (i + 1) % 72;
+                    contour.quadTo(morphXy[2 * i], morphXy[2 * i + 1], (morphXy[2 * i] + morphXy[2 * n]) * .5f, (morphXy[2 * i + 1] + morphXy[2 * n + 1]) * .5f);
+                }
+                contour.close();
+                c.save();
+                clip.rewind();
+                clip.addCircle(cx, cy, ring, Path.Direction.CW);
+                if (android.os.Build.VERSION.SDK_INT >= 26) c.clipOutPath(clip);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setAlpha(46);
+                c.drawPath(contour, paint);
+                c.restore();
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeJoin(Paint.Join.ROUND);
+                paint.setAlpha(72);
+                paint.setStrokeWidth(ui.dp(6));
+                c.drawPath(contour, paint);
+                paint.setAlpha(255);
+                paint.setStrokeWidth(ui.dp(2.5f));
+                c.drawPath(contour, paint);
             }
             paint.setAlpha(255);
             paint.setShader(null);
             paint.setStyle(Paint.Style.FILL);
-            boolean reactiveStyle = style == 0 || style == 3;
+            boolean reactiveStyle = style == 0 || style == 3 || style == 4;
             if (run && audio && reactiveStyle) Audio.want();
             if ((run || (settling && reactiveStyle)) && isShown() && getWindowVisibility() == VISIBLE) {
                 if (reactiveStyle) postInvalidateOnAnimation();

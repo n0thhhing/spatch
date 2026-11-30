@@ -73,7 +73,7 @@ final class SettingsScreen {
             if (android.os.Build.VERSION.SDK_INT >= 31) ui.controls.toggle(look, "Material You widget", "The home-screen widget takes your wallpaper’s colours, like other widgets. Off uses the cover’s colours", "widget_material_you", true, false, SpatchWidget::styleChanged);
 
             LinearLayout visuals = ui.controls.card(page, "Artwork & visualizer");
-            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour"}, "viz", 0, false);
+            ui.controls.choice(visuals, "Visualizer", new String[]{"Bars", "Ring", "Off", "Contour", "Shapes"}, "viz", 0, false);
             ui.controls.toggle(visuals, "Follow the music", "The bars react to Spotify’s playback; if it can’t be read they pulse on their own. Android lists this as microphone access", "audio", true, false,
                 () -> { if (ui.pref("audio", true) && !Audio.directOn && !Audio.permitted(ui.activity)) ui.activity.requestPermissions(new String[]{Audio.PERMISSION}, 7341); });
             ui.controls.toggle(visuals, "Read audio directly", "Experimental: take Spotify’s audio before the volume, so the bars keep moving at volume 0 and no microphone permission is needed", "audio_direct", false, false,

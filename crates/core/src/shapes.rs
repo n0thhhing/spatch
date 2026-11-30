@@ -38,6 +38,47 @@ fn polygon(count: usize, radius: impl Fn(f32) -> f32) -> Vec<f32> {
         .collect()
 }
 
+/// A regular `sides`-gon with its corners pulled `round` of the way toward the circle, corner at angle 0.
+fn rounded(sides: f32, round: f32) -> impl Fn(f32) -> f32 {
+    move |a| {
+        let half = TAU / sides / 2.0;
+        let flat = half.cos() / ((a.rem_euclid(2.0 * half)) - half).cos();
+        flat + (1.0 - flat) * round
+    }
+}
+
+/// A triangle wave in -1..1 that peaks at 0, for straight-sided bursts.
+fn tri(x: f32) -> f32 {
+    2.0 * (2.0 * (x / TAU).rem_euclid(1.0) - 1.0).abs() - 1.0
+}
+
+/// The visualizer's expressive shapes in play order, asked for as "morph0", "morph1", ... (72 points each).
+const MORPHS: [&str; 14] = [
+    "morph-cookie4", "morph-sunny", "morph-clover4", "morph-pentagon", "morph-cookie9", "morph-burst", "morph-flower",
+    "morph-triangle", "morph-cookie6", "morph-clover8", "morph-gem", "morph-softburst", "morph-oval", "morph-cookie12",
+];
+
+fn morph(kind: &str) -> Vec<f32> {
+    let r: Box<dyn Fn(f32) -> f32> = match kind {
+        "morph-cookie4" => Box::new(|a| 0.84 + 0.16 * (a * 4.0).cos()),
+        "morph-cookie6" => Box::new(|a| 0.87 + 0.13 * (a * 6.0).cos()),
+        "morph-cookie9" => Box::new(|a| 0.9 + 0.1 * (a * 9.0).cos()),
+        "morph-cookie12" => Box::new(|a| 0.92 + 0.08 * (a * 12.0).cos()),
+        "morph-clover4" => Box::new(|a| 0.62 + 0.38 * (a * 2.0).cos().abs().sqrt()),
+        "morph-clover8" => Box::new(|a| 0.72 + 0.28 * (a * 4.0).cos().abs().powf(0.6)),
+        "morph-flower" => Box::new(|a| 0.76 + 0.24 * (0.5 + 0.5 * (a * 6.0).cos()).sqrt()),
+        "morph-sunny" => Box::new(|a| 0.88 + 0.12 * tri(a * 8.0)),
+        "morph-burst" => Box::new(|a| 0.8 + 0.2 * tri(a * 12.0)),
+        "morph-softburst" => Box::new(|a| 0.93 + 0.07 * (a * 10.0).cos()),
+        "morph-pentagon" => Box::new(rounded(5.0, 0.3)),
+        "morph-triangle" => Box::new(rounded(3.0, 0.45)),
+        "morph-gem" => Box::new(rounded(4.0, 0.25)),
+        "morph-oval" => Box::new(|a: f32| 1.0 / (a.cos().powi(2) + (a.sin() / 0.8).powi(2)).sqrt()),
+        _ => return Vec::new(),
+    };
+    polygon(72, r)
+}
+
 fn heart(closed_fill: bool) -> Vec<f32> {
     let points: Vec<_> = (0..48)
         .map(|i| {
@@ -149,6 +190,7 @@ pub fn geometry(kind: &str) -> Vec<f32> {
         "blend" => [ring(8., 10., 6., 28), ring(16., 14., 6., 28)].concat(),
         "prompt" => [stroke(&[(4., 3.), (20., 3.), (20., 21.), (4., 21.), (4., 3.)]), stroke(&[(10., 8.), (6., 12.), (10., 16.)]), stroke(&[(14., 8.), (18., 12.), (14., 16.)])].concat(),
         "jam" => [ring(8., 9., 3., 20), stroke(&[(2., 21.), (3., 17.), (6., 15.), (10., 15.), (13., 18.)]), stroke(&[(16., 4.), (19., 7.), (20., 11.)]), stroke(&[(14., 7.), (16., 9.), (17., 12.)]), stroke(&[(17., 15.), (17., 21.)]), stroke(&[(14., 18.), (20., 18.)])].concat(),
+        _ if kind.starts_with("morph") => kind[5..].parse::<usize>().ok().and_then(|i| MORPHS.get(i)).map_or_else(Vec::new, |name| morph(name)),
         _ => Vec::new(),
     }
 }
@@ -195,6 +237,17 @@ mod tests {
             let n = radii.len();
             let peaks = (0..n).filter(|&i| radii[i] > radii[(i + n - 1) % n] && radii[i] >= radii[(i + 1) % n]).count();
             assert_eq!(peaks, lobes);
+        }
+    }
+
+    #[test]
+    fn every_morph_has_72_points_on_the_unit_ring() {
+        assert!(geometry(&format!("morph{}", MORPHS.len())).is_empty());
+        for (i, name) in MORPHS.iter().enumerate() {
+            let radii: Vec<f32> = geometry(&format!("morph{i}")).as_chunks::<2>().0.iter().map(|[x, y]| x.hypot(*y)).collect();
+            assert_eq!(radii.len(), 72, "{name}");
+            assert!(radii.iter().all(|r| (0.55..=1.001).contains(r)), "{name}: radius out of range");
+            assert!(radii.iter().any(|r| *r > 0.99), "{name}: never reaches the rim");
         }
     }
 }
