@@ -29,7 +29,7 @@ Equalizer & sound opens directly to a draggable 10-band curve with 0.1 dB fine a
 
 Advanced EQ uses Android DynamicsProcessing with 64 bands for headphone corrections, falling back to 32/10 bands or the device equalizer when needed. Advanced dynamics and channel balance need DynamicsProcessing; bass boost, virtualizer and insert reverb depend on the device’s effects. Settings reports unavailable effects instead of treating a successful toggle as proof of processing. Legacy mode may affect other apps’ audio. Spotify’s own session hooks provide detection without Wavelet’s cross-app DUMP/notification access setup. Acoustic results and manufacturer support still need testing on a physical phone.
 
-The **Visualizer** choice offers Bars, Ring, Off, Contour and Shapes. Shapes cuts the cover to Material 3 Expressive
+The **Visualizer** choice offers Bars, Ring, Off, Contour and Shapes, with a live preview under it. Shapes cuts the cover to Material 3 Expressive
 shapes (cookies, clovers, bursts, a flower, rounded polygons) and morphs to the next one on a strong kick, or every few
 seconds when the music can't be read. With GPU effects on (Android 13+) a shader draws the cut, a rim of light and an
 outer glow; otherwise the cover is clipped to the same outline. The play button and empty-state badges use the same
@@ -40,7 +40,8 @@ once it has played for 30 seconds, and its full time heard is added when it paus
 week's minutes and plays, the day streak, the songs on repeat and top artists of the last four weeks, and a clock of
 the hours you listen. **Play your week** turns the same highlights into full-screen story cards (tap to move, hold to
 pause), ending with a picture of the week to share; once the week has ten minutes in it, a **Your week so far** card
-on Home opens it too. Home's **On repeat** shelf shows songs heard at least twice lately (Settings can hide it).
+on Home opens it too. Home's **On repeat** shelf shows songs heard at least twice lately, and **Around this time** the songs you usually
+play within an hour of now (Settings can hide either).
 
 Hold a lyric line to share it, with the line after it, as a picture: the card is saved to Pictures/Spatch and handed to
 Android's share sheet (Android 10+), or the lines can be copied.
