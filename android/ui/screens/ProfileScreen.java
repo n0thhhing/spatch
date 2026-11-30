@@ -269,6 +269,9 @@ final class ProfileScreen {
             tiles.addView(tile, at);
         }
         box.addView(tiles, ui.fill(-2));
+        TextView story = ui.pill("Play your week", () -> WeekStory.open(ui, s));
+        ((LinearLayout.LayoutParams) story.getLayoutParams()).gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        box.addView(story);
         int at = 4, songs = Integer.parseInt(s[at++]);
         if (songs > 0) {
             LinearLayout card = ui.settingsScreen.card(box, "On repeat");

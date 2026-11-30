@@ -53,12 +53,41 @@ public class ListeningStatsTest {
         shot.eraseColor(0);
         ui.draw(new Canvas(shot));
         try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/listening-clock.png"))) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
+        // Robolectric runs frame callbacks back to back while idling, which would race through the timed cards, so
+        // the checks below come straight after each step.
+        ui.prefs.edit().putBoolean("reduce_motion", true).apply();
+        text(ui, "Play your week").performClick();
+        View story = ui.getChildAt(ui.getChildCount() - 1);
+        assertEquals("The story opens over everything", "WeekStory", story.getClass().getSimpleName());
+        assertNotNull(text(story, "Your week,"));
+        // A quick tap on the right moves on.
+        long down = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent press = android.view.MotionEvent.obtain(down, down, android.view.MotionEvent.ACTION_DOWN, story.getWidth() * .8f, story.getHeight() / 2f, 0);
+        story.dispatchTouchEvent(press);
+        android.view.MotionEvent lift = android.view.MotionEvent.obtain(down, down + 60, android.view.MotionEvent.ACTION_UP, story.getWidth() * .8f, story.getHeight() / 2f, 0);
+        story.dispatchTouchEvent(lift);
+        assertNotNull("A tap moves on to the minutes", text(story, "You listened for"));
+        story.measure(View.MeasureSpec.makeMeasureSpec(ui.getWidth(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ui.getHeight(), View.MeasureSpec.EXACTLY));
+        story.layout(0, 0, ui.getWidth(), ui.getHeight());
+        shot.eraseColor(0);
+        ui.draw(new Canvas(shot));
+        try (FileOutputStream out = new FileOutputStream(new File("build/reports/preview/week-story.png"))) { assertTrue(shot.compress(Bitmap.CompressFormat.PNG, 100, out)); }
+        Reflect.call(ui, "back", new Class<?>[0]);
+        ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS);
+        assertNull("Back closes it", story.getParent());
         activity.finish();
     }
 
     private static String[] stats() throws Exception {
         SpatchUi.DATA.submit(() -> {}).get();
         return PackedStrings.unpackStrings(SpatchUi.nativePlayStats(System.currentTimeMillis(), 0));
+    }
+
+    private static String texts(View v) {
+        if (v instanceof android.widget.TextView) return ((android.widget.TextView) v).getText() + "|";
+        StringBuilder b = new StringBuilder();
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) b.append(texts(((ViewGroup) v).getChildAt(i)));
+        return b.toString();
     }
 
     private static View text(View view, String label) {
