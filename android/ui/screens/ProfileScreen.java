@@ -277,6 +277,8 @@ final class ProfileScreen {
         int at = 4, songs = Integer.parseInt(s[at++]);
         if (songs > 0) {
             LinearLayout card = ui.settingsScreen.card(box, "On repeat");
+            java.util.List<String> uris = new java.util.ArrayList<>();
+            for (int i = 0; i < songs; i++) uris.add(s[at + i * 5]);
             for (int i = 0; i < songs; i++, at += 5) {
                 String uri = s[at], title = s[at + 1], artist = s[at + 2], image = s[at + 3];
                 int plays = Integer.parseInt(s[at + 4]);
@@ -303,6 +305,17 @@ final class ProfileScreen {
                 line.addView(ui.text(plays == 1 ? "1 play" : plays + " plays", 13, () -> ui.inkDim, false));
                 ui.tappable(line, "Play " + title, .98f, () -> ui.command(PlayerScreen.PLAY, 0, uri));
                 card.addView(line, ui.fill(-2));
+            }
+            if (songs > 1) {
+                // The first plays now and the rest line up behind it, in order.
+                TextView all = ui.text("Play these " + songs, 14, () -> ui.accent, true);
+                all.setPadding(ui.dp(18), ui.dp(10), ui.dp(18), ui.dp(12));
+                ui.tappable(all, "Play these " + songs + " songs", () -> {
+                    ui.command(PlayerScreen.PLAY, 0, uris.get(0));
+                    for (int i = 1; i < uris.size(); i++) ui.command(PlayerScreen.QUEUE_ADD, 0, uris.get(i));
+                    ui.toast("Playing your " + songs + " most played");
+                });
+                card.addView(all, ui.lp(-2, -2));
             }
         }
         int artists = at < s.length ? Integer.parseInt(s[at++]) : 0;
