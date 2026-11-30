@@ -368,6 +368,8 @@ final class LyricsView {
         if (panel != null || ui.uri.isEmpty()) return panel;
         String track = ui.uri.substring(ui.uri.lastIndexOf(':') + 1);
         String name = ui.title;
+        sharing = null;
+        sharingLine = -1;
         panel = new FrameLayout(ui.activity);
         panel.setClickable(true);
         panel.setBackgroundColor(ui.bg);
@@ -381,7 +383,9 @@ final class LyricsView {
         body.setPadding(ui.dp(18), ui.inset.top, ui.dp(18), ui.inset.bottom);
         LinearLayout header = ui.row();
         header.addView(ui.iconButton(ui.icon("back", () -> ui.ink), "Close lyrics", () -> ui.playerScreen.closeLyrics()), ui.lp(ui.dp(48), ui.dp(48)));
-        header.addView(ui.text(name, 22, () -> ui.ink, true), ui.weight());
+        TextView heading = ui.text(name, 22, () -> ui.ink, true);
+        ui.oneLine(heading);
+        header.addView(heading, ui.weight());
         LinearLayout nudge = ui.row();
         nudge.setGravity(Gravity.CENTER_VERTICAL);
         ui.bgRound(nudge, 16, () -> ui.surfHi);
@@ -406,6 +410,15 @@ final class LyricsView {
         nudge.addView(offsetLabel);
         nudge.addView(plus);
         header.addView(nudge, ui.lp(-2, -2));
+        // Shares the line being sung (and the next); holding any line shares that one instead.
+        header.addView(ui.iconButton(ui.icon("share", () -> ui.ink), "Share lyrics", () -> {
+            Lyrics l = sharing;
+            int at = l == null ? -1 : Math.max(0, sharingLine);
+            while (l != null && at < l.words.length && l.words[at].trim().isEmpty()) at++;
+            if (l == null || at >= l.words.length) { ui.toast("Hold a line to share it"); return; }
+            String next = at + 1 < l.words.length ? l.words[at + 1].trim() : "";
+            LyricCard.offer(ui, next.isEmpty() ? new String[]{l.words[at]} : new String[]{l.words[at], next});
+        }), ui.lp(ui.dp(48), ui.dp(48)));
         body.addView(header, ui.fill(ui.dp(64)));
         FrameLayout host = new FrameLayout(ui.activity);
         body.addView(host, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -551,6 +564,10 @@ final class LyricsView {
         ui.prefs.edit().putLong("lyric_offset_" + track, next).apply();
     }
 
+    /** The synced lyrics on screen and the line being sung, for the header's share button. */
+    private Lyrics sharing;
+    private int sharingLine = -1;
+
     private void syncLyrics(java.util.function.BooleanSupplier alive, ScrollView scroll, TextView[] views, Lyrics[] holder, int[] shown, long[] touched) {
         if (!alive.getAsBoolean()) return;
         Lyrics lyrics = holder[0];
@@ -578,6 +595,8 @@ final class LyricsView {
             if (shown[0] >= 0 && lyrics.wordAt[shown[0]] != null) views[shown[0]].setText(lyricText(lyrics.words[shown[0]])); // the line just left is whole again
             shown[0] = current;
             shown[1] = -1;
+            sharing = lyrics;
+            sharingLine = current;
             for (int i = 0; i < views.length; i++) {
                 boolean on = i == current;
                 float alpha = on ? 1f : .3f, size = on ? 1f : .95f;
