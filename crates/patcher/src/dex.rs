@@ -10,7 +10,7 @@ use std::fs;
 use std::path::Path;
 
 /// Original DEX entries that get reassembled, with their pinned SHA-256.
-pub const DEX_TARGETS: [(&str, &str); 2] = [
+pub const DEX_TARGETS: [(&str, &str); 3] = [
     (
         "classes.dex",
         "3a33a4237ff8b008cad33816d9b37a805f671178a0362a40d9f48b221450cf33",
@@ -18,6 +18,10 @@ pub const DEX_TARGETS: [(&str, &str); 2] = [
     (
         "classes2.dex",
         "8201d12fb2c54137501cb6b3153a6102014637dda22d2b66c9b4678f54190b4d",
+    ),
+    (
+        "classes14.dex",
+        "418ed3280cc453fd6e23b11d5f91b1eec50186b04a35f2fb3ca980776e4a6b41",
     ),
 ];
 /// Next free multidex slot (base ships classes.dex..classes15.dex).
