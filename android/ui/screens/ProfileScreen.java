@@ -131,6 +131,34 @@ final class ProfileScreen {
         ui.openNativeSpotify();
     }
 
+    /**
+     * Spatch's own account switcher: the accounts saved on this phone, with the one in use marked, and Add another
+     * account. Picking one hands it to Spotify's switching screen, which signs in and restarts as that account. If
+     * Spotify's switcher can't be reached (another Spotify version, say), it falls back to Spotify's own screens.
+     */
+    private void openSwitcher() {
+        ui.submit(SpatchUi.DATA, () -> {
+            java.util.List<AccountSwitcher.Account> accounts = AccountSwitcher.accounts();
+            ui.post(() -> {
+                if (accounts.isEmpty()) { openLogin(); return; }
+                SpatchUi.Option[] options = new SpatchUi.Option[accounts.size() + 1];
+                for (int i = 0; i < accounts.size(); i++) {
+                    AccountSwitcher.Account a = accounts.get(i);
+                    boolean current = a.username.equals(profileUsername);
+                    options[i] = new SpatchUi.Option(a.name, current ? "@" + a.username + " · in use" : "@" + a.username, a.image, "artist", current);
+                }
+                options[accounts.size()] = new SpatchUi.Option("Add another account", "Signs in with Spotify’s own screens", "", "add", false);
+                ui.sheet("Switch account", "Accounts saved on this phone", options, pick -> {
+                    if (pick == accounts.size()) { openLogin(); return; }
+                    AccountSwitcher.Account a = accounts.get(pick);
+                    if (a.username.equals(profileUsername)) return;
+                    ui.toast("Switching to " + a.name + "…");
+                    if (!AccountSwitcher.switchTo(ui.activity, a.username)) openLogin();
+                });
+            });
+        });
+    }
+
     /** What Spatch knows about the connection to Spotify (shown in Settings → Developer, to copy for whoever is helping). */
     String connectionReport() {
         String[] c;
@@ -184,7 +212,7 @@ final class ProfileScreen {
             if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spotify profile", link));
             ui.toast("Profile link copied");
         });
-        ui.settingsScreen.settingsAction(identity, "Switch account", "Spotify’s own screens, to add or change account", this::openLogin);
+        ui.settingsScreen.settingsAction(identity, "Switch account", "Your saved accounts, or add another", this::openSwitcher);
         // Troubleshooting (connection details, refreshing, the test sign-in, Spotify's own screens) lives in
         // Settings → Developer; this page is about you and your music.
         LinearLayout music = ui.settingsScreen.card(page, "Your music");
