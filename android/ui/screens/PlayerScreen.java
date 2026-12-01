@@ -210,15 +210,18 @@ final class PlayerScreen {
     void fitInsets(android.graphics.Rect inset) {
         if (playerCol == null) return;
         if (playerSide != null) {
-            // The same layout whichever way the phone is turned: both sides clear the camera hole equally (or, by
-            // choice, neither does and the player uses the whole width), and the status bar this screen hides takes no
-            // room.
-            int side = ui.pref("player_full_width", false) ? 0 : Math.max(inset.left, inset.right);
+            // The status bar this screen hides takes no room. Sideways margins are even on both sides, so the layout is
+            // the same whichever way the phone is turned, or by choice only beside the camera, or nowhere. The old
+            // full-width switch is the starting point for anyone who had set it.
+            int margins = ui.prefs.getInt("player_side_margins", ui.pref("player_full_width", false) ? 2 : 0);
+            int even = Math.max(inset.left, inset.right);
+            int left = margins == 0 ? even : margins == 1 ? inset.left : 0;
+            int right = margins == 0 ? even : margins == 1 ? inset.right : 0;
             // Height is scarce sideways, and the gesture handle sits in the middle, clear of the controls: keep only a
             // little of the bottom inset so the cover and the lyrics get the rest.
             int below = Math.max(ui.dp(6), inset.bottom - ui.dp(24));
-            playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), below);
-            playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, below);
+            playerCol.setPadding(ui.dp(18) + left, ui.dp(2), ui.dp(10), below);
+            playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + right, below);
         } else {
             playerCol.setPadding(ui.dp(18) + inset.left, ui.dp(10) + Math.max(inset.top, ui.dp(28)), ui.dp(18) + inset.right, ui.dp(2) + inset.bottom);
         }

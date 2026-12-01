@@ -319,7 +319,7 @@ final class SettingsScreen {
             LinearLayout playerLayout = ui.controls.card(page, "Player layout & buttons");
             ui.controls.toggle(playerLayout, "Keep screen on", "While the player is open", "keep_on", true, false);
             ui.controls.toggle(playerLayout, "Allow rotation", "Rotate into landscape with lyrics and Up next beside the cover", "rotate", false, false, ui.playerScreen::applyRotation);
-            ui.controls.toggle(playerLayout, "Full width sideways", "In landscape the player runs to the screen's edges, past the camera hole, instead of keeping clear of it on both sides", "player_full_width", false, false);
+            ui.controls.choice(playerLayout, "Sideways margins", new String[]{"Even", "Camera side", "None"}, "player_side_margins", ui.pref("player_full_width", false) ? 2 : 0, false);
             ui.controls.toggle(playerLayout, "Hide controls when idle", "While music plays, chosen player elements fade after five seconds; touch to bring them back", "idle_hide", false, false, () -> {
                 if (!ui.pref("idle_hide", false)) { ui.playerScreen.idleHidden = false; for (View v : ui.playerScreen.idleViews) v.setAlpha(1f); }
                 settingsChanged(false);
