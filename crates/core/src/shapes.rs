@@ -34,7 +34,7 @@ const MORPH_POINTS: usize = 144;
 
 /// The visualizer's Material 3 expressive shapes in play order, asked for as "morph0", "morph1", ...
 const MORPHS: [&str; 16] = [
-    "cookie4", "sunny", "clover4", "pentagon", "cookie9", "burst", "flower", "triangle", "cookie6", "clover8", "gem",
+    "cookie4", "sunny", "clover4", "pentagon", "cookie9", "burst", "flower", "clover6", "cookie6", "clover8", "gem",
     "softburst", "verysunny", "cookie12", "square", "boom",
 ];
 
@@ -148,10 +148,10 @@ fn morph(kind: &str) -> Vec<f32> {
         "softburst" => rays(&star(10, 0.74, 0.14, 0.14)),
         "boom" => rays(&star(15, 0.48, 0.06, 0.06)),
         "pentagon" => rays(&regular(5, 0.28, -TAU / 4.0)),
-        "triangle" => rays(&regular(3, 0.32, -TAU / 4.0)),
         "gem" => rays(&regular(6, 0.3, 0.0)),
         "square" => rays(&regular(4, 0.38, TAU / 8.0)),
         "clover4" => lobes(4, 0.5),
+        "clover6" => lobes(6, 0.38),
         "clover8" => lobes(8, 0.3),
         "flower" => lobes(8, 0.24),
         _ => return Vec::new(),
