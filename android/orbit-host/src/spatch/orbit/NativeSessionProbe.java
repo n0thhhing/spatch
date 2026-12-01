@@ -49,8 +49,12 @@ final class NativeSessionProbe {
                     "Orbit did not create the OAuth setup");
             try {
                 verifyToken(thread, oauth, tokenBytes);
-                return verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
-                        authConfig, analytics, files);
+                String first = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
+                        authConfig, analytics, files, "orbit-fixture");
+                runOnCore(thread, () -> requireEmpty(storage));
+                String reopened = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
+                        authConfig, analytics, files, "orbit-fixture-reopened");
+                return first + " and " + reopened;
             } finally {
                 runOnCore(thread, oauth::destroy);
             }
@@ -62,10 +66,10 @@ final class NativeSessionProbe {
     private static String verifySession(NativeTimerManagerThreadImpl thread, NativeRouter router,
             NativeApplicationScope scope, UnencryptedCredentials credentials, NativeOAuthSetupImpl oauth, String deviceId,
             NativeCredentialsStorage storage, AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics,
-            NativeFileIO files) throws Exception {
+            NativeFileIO files, String hostValue) throws Exception {
         // Orbit returns null when the product attributes map is empty.
         NativeSession session = Objects.requireNonNull(onCore(thread, () -> NativeSession.createNativeSessionWithoutAp(
-                thread, scope, credentials, oauth, Collections.singletonMap(ProductStateProbe.HOST_KEY, ProductStateProbe.HOST_VALUE),
+                thread, scope, credentials, oauth, Collections.singletonMap(ProductStateProbe.HOST_KEY, hostValue),
                 deviceId)), "Orbit did not create the fixture session");
         try {
             runOnCore(thread, () -> {
@@ -85,7 +89,7 @@ final class NativeSessionProbe {
                 String fixture;
                 try {
                     runOnCore(thread, () -> requireEmpty(storage));
-                    fixture = ProductStateProbe.verify(thread, router);
+                    fixture = ProductStateProbe.verify(thread, router, hostValue);
                     runOnCore(thread, () -> requireEmpty(storage));
                 } finally {
                     runOnCore(thread, authenticated::destroy);

@@ -20,7 +20,6 @@ import java.util.concurrent.TimeoutException;
 
 final class ProductStateProbe {
     static final String HOST_KEY = "spatch.host";
-    static final String HOST_VALUE = "orbit-fixture";
     private static final String OVERRIDE_VALUE = "orbit-fixture-cancel-check";
     private static final String URI = "sp://esperanto/spotify.product_state.esperanto.proto.ProductState/";
     private static final byte[] EMPTY = new byte[0];
@@ -36,11 +35,11 @@ final class ProductStateProbe {
         }
     }
 
-    static String verify(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
+    static String verify(NativeTimerManagerThreadImpl thread, NativeRouter router, String hostValue) throws Exception {
         try (Exchange cancelled = new Exchange(thread, router, "SUB", "SubValues", EMPTY);
                 Exchange control = new Exchange(thread, router, "SUB", "SubValues", EMPTY)) {
-            String initialValue = requireValue(cancelled.await(), HOST_VALUE);
-            requireValue(control.await(), HOST_VALUE);
+            String initialValue = requireValue(cancelled.await(), hostValue);
+            requireValue(control.await(), hostValue);
             cancelled.close();
             try {
                 setOverride(thread, router);
@@ -48,9 +47,9 @@ final class ProductStateProbe {
             } finally {
                 clearOverride(thread, router);
             }
-            requireValue(control.await(), HOST_VALUE);
+            requireValue(control.await(), hostValue);
             try (Exchange read = new Exchange(thread, router, "POST", "GetValues", EMPTY)) {
-                requireValue(read.await(), HOST_VALUE);
+                requireValue(read.await(), hostValue);
             }
             runOnCore(thread, cancelled::requireNoMoreReplies);
             return HOST_KEY + "=" + initialValue;
