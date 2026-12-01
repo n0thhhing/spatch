@@ -81,7 +81,9 @@ final class DevLog {
         Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
             try {
-                String trace = android.util.Log.getStackTraceString(error);
+                java.io.StringWriter written = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(written));
+                String trace = written.toString();
                 prefs.edit().putString(CRASH, new Date() + " on " + thread.getName() + ", patches " + patches() + "\n"
                     + trace.substring(0, Math.min(6000, trace.length())) + "\nBefore it:\n" + recent(30)).commit();
             } catch (Throwable ignored) {
