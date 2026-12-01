@@ -64,6 +64,21 @@ final class AuthProbe {
 
             StubTransport transport = new StubTransport();
 
+            // Pre-calls Spotify makes before building the scope (ail.java): register the HTTP client the core
+            // routes requests through, and hand it the device info. Without the factory the core aborts the
+            // moment it goes online and instantiates a NativeHttpConnection.
+            com.spotify.core.http.NativeHttpConnection.initialize(new OrbitHttp());
+            com.spotify.connectivity.MobileDeviceInfo info = new com.spotify.connectivity.MobileDeviceInfo();
+            info.setDeviceType(3);
+            info.setModel(Build.MODEL);
+            info.setBrand(Build.BRAND);
+            info.setManufacturer(Build.MANUFACTURER);
+            info.setName(Build.MODEL);
+            info.setOsVersion(String.valueOf(Build.VERSION.SDK_INT));
+            info.setApiLevel(Build.VERSION.SDK_INT);
+            info.setCachePath(cache.getPath());
+            runOnCore(thread, () -> com.spotify.connectivity.ConnectivitySdk.setMobileDeviceInfo(info));
+
             NativeApplicationScope scope = onCore(thread, () -> {
                 NativeConnectivityManager mgr = NativeConnectivityManager.create(router, scheduler, analytics, true);
                 NativeCredentialsStorage creds = PrefsCredentialsStorage.create(prefs, deviceId);
