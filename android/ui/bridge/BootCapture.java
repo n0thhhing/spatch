@@ -33,10 +33,27 @@ public final class BootCapture {
                     out.append("  ").append(f.getName()).append(" = ").append(render(f.get(value))).append('\n');
                 }
             }
-            append(out.toString());
-            Log.i(TAG, "captured " + value.getClass().getSimpleName());
+            emit(value.getClass().getSimpleName(), out.toString());
         } catch (Throwable failed) {
             Log.w(TAG, "capture failed for " + value.getClass().getName(), failed);
+        }
+    }
+
+    /**
+     * The patched app is a non-debuggable release build, so its files dir can't be reached by `adb run-as` without
+     * root. logcat is the one channel adb can always read, so the capture goes there (chunked under Log's ~4 KB line
+     * limit) and, as a bonus for a future debuggable or rooted build, to a file too. Collect with
+     * `adb logcat -d -s SpatchBoot:I`.
+     */
+    private static void emit(String label, String block) {
+        Log.i(TAG, "----- " + label + " -----");
+        for (int i = 0; i < block.length(); i += 3000) {
+            Log.i(TAG, block.substring(i, Math.min(block.length(), i + 3000)));
+        }
+        try {
+            append(block);
+        } catch (Throwable ignored) {
+            // The file is best-effort; logcat is the capture of record.
         }
     }
 
