@@ -277,15 +277,16 @@ fn family_for(now: [f32; 3], song: [f32; 3]) -> usize {
     }
 }
 
-/// The parts the ring's levels are summed into to describe how the music sounds, plus its loudness.
-const GROUPS: usize = 6;
+/// The parts the analyser's bands are averaged into to describe how the music sounds, plus its loudness.
+const GROUPS: usize = 8;
 
-/// How far the last moment (`recent`) has moved from the passage before it (`before`): the change in the balance of
-/// the groups, relative to how much there was, plus the change in loudness.
+/// How far the last moment (`recent`) has moved from the passage before it (`before`): the three groups that changed
+/// most, each against its own level, plus the change in loudness. Only the biggest count, so one instrument coming in
+/// shows even when the rest of the mix carries on as it was.
 fn novelty(recent: &[f32; GROUPS + 1], before: &[f32; GROUPS + 1]) -> f32 {
-    let moved: f32 = (0..GROUPS).map(|k| (recent[k] - before[k]).abs()).sum();
-    let had: f32 = before[..GROUPS].iter().sum();
-    moved / (had + 0.6) + 1.2 * (recent[GROUPS] - before[GROUPS]).abs()
+    let mut moved: [f32; GROUPS] = std::array::from_fn(|k| (recent[k] - before[k]).abs() / (recent[k].max(before[k]) + 0.15));
+    moved.sort_by(|a, b| b.total_cmp(a));
+    moved[..3].iter().sum::<f32>() / 3.0 + 1.2 * (recent[GROUPS] - before[GROUPS]).abs()
 }
 
 /// Chooses the Shapes style's shape from the music, and changes it where the music changes: a drop, a chorus, a
@@ -318,7 +319,7 @@ impl ShapePicker {
         ShapePicker { now: [0.0; 3], song: [0.0; 3], heard: None, typical: 0.0, armed: true, found_at: None, kick_held: false, step: 0, song_key: None, song_at: 0, shape: None, changed_at: 0 }
     }
 
-    /// One frame: `music`, when it can be read, is the ring's levels on one side (bass first), the overall level and
+    /// One frame: `music`, when it can be read, is the analyser's bands (evenly spaced in pitch), the overall level and
     /// the kick; `song_key` is anything that changes with the song. Returns the shape to show, below `count`.
     pub fn step(&mut self, music: Option<(&[f32], f32, f32)>, song_key: i32, now_ms: i64, dt_ms: f32, count: usize) -> usize {
         let new_song = self.song_key != Some(song_key);
@@ -332,10 +333,10 @@ impl ShapePicker {
             self.found_at = None;
         }
         let mut change = false;
-        if let Some((bars, loud, kick)) = music.filter(|m| m.0.len() >= 36) {
+        if let Some((bars, loud, kick)) = music.filter(|m| m.0.len() >= BANDS) {
             let mean = |r: std::ops::Range<usize>| r.clone().map(|i| bars[i]).sum::<f32>() / r.len() as f32;
             let ease = |tau: f32| 1.0 - (-dt_ms / tau).exp();
-            let level = [mean(0..36), mean(0..9), mean(24..36)];
+            let level = [mean(0..BANDS), mean(0..BANDS / 4), mean(BANDS * 2 / 3..BANDS)];
             // The song's own average starts as quick as the other and slows to eight seconds as the song goes on, so
             // its first moments aren't mistaken for a drop.
             let slow = ease(((now_ms - self.song_at) as f32).clamp(800.0, 8000.0));
@@ -346,7 +347,7 @@ impl ShapePicker {
 
             let mut sound = [loud; GROUPS + 1];
             for (k, slot) in sound[..GROUPS].iter_mut().enumerate() {
-                *slot = mean(k * 36 / GROUPS..(k + 1) * 36 / GROUPS);
+                *slot = mean(k * BANDS / GROUPS..(k + 1) * BANDS / GROUPS);
             }
             let (recent, before) = self.heard.get_or_insert((sound, sound));
             for k in 0..=GROUPS {
@@ -358,7 +359,7 @@ impl ShapePicker {
                 *before = *recent;
             }
             let moved = novelty(recent, before);
-            let bar = (self.typical * 2.0).max(0.16);
+            let bar = (self.typical * 1.7).max(0.11);
             self.typical += (moved.min(0.4) - self.typical) * ease(10_000.0);
             // The first seconds of a song are still settling, and shapes shouldn't flicker through a busy passage.
             if self.armed && moved > bar && now_ms - self.song_at > 4000 && now_ms - self.changed_at > 4000 {
@@ -405,9 +406,9 @@ static PICKER: Mutex<ShapePicker> = Mutex::new(ShapePicker::new());
 pub extern "system" fn Java_spatch_SpatchUi_nativeShape(_: JNIEnv, _: JClass, live: jboolean, song_key: jint, now_ms: jlong, dt_ms: jfloat, count: jint) -> jint {
     let (bars, loud, kick) = {
         let analyzer = ANALYZER.lock().unwrap();
-        (bass_expanded(&analyzer.bands, 36), analyzer.level, analyzer.kick)
+        (analyzer.bands, analyzer.level, analyzer.kick)
     };
-    let music = (live != 0).then_some((bars.as_slice(), loud, kick));
+    let music = (live != 0).then_some((&bars[..], loud, kick));
     PICKER.lock().unwrap().step(music, song_key, now_ms, dt_ms, count.max(1) as usize) as jint
 }
 
@@ -618,7 +619,7 @@ mod tests {
 
     /// Runs the picker over `seconds` of 60 fps audio with two kicks a second, and returns when the shape changed.
     /// `sound` gives the bars and loudness at a time in milliseconds.
-    fn changes(seconds: i64, sound: impl Fn(i64) -> ([f32; 36], f32)) -> Vec<i64> {
+    fn changes(seconds: i64, sound: impl Fn(i64) -> ([f32; BANDS], f32)) -> Vec<i64> {
         let mut p = ShapePicker::new();
         let mut last = None;
         let mut at = Vec::new();
@@ -658,16 +659,26 @@ mod tests {
     #[test]
     fn shapes_change_where_the_music_does() {
         // A steady groove is one passage, however long it runs.
-        assert_eq!(changes(40, |_| ([0.4; 36], 0.6)), Vec::<i64>::new());
+        assert_eq!(changes(40, |_| ([0.4; BANDS], 0.6)), Vec::<i64>::new());
         // A verse, a chorus at 15 s and the verse again at 30 s: one change at each, within a second and a half.
-        let at = changes(45, |t| if (15_000..30_000).contains(&t) { ([0.55; 36], 0.75) } else { ([0.3; 36], 0.55) });
+        let at = changes(45, |t| if (15_000..30_000).contains(&t) { ([0.55; BANDS], 0.75) } else { ([0.3; BANDS], 0.55) });
         assert_eq!(at.len(), 2, "{at:?}");
         assert!((15_000..16_500).contains(&at[0]) && (30_000..31_500).contains(&at[1]), "{at:?}");
         // The same loudness with the weight moving from the low end to the top counts too.
-        let tilt = |from: f32, to: f32| std::array::from_fn(|i| from + (to - from) * i as f32 / 35.0);
+        let tilt = |from: f32, to: f32| std::array::from_fn(|i| from + (to - from) * i as f32 / (BANDS - 1) as f32);
         let at = changes(30, |t| (if t < 15_000 { tilt(0.6, 0.2) } else { tilt(0.2, 0.6) }, 0.6));
         assert_eq!(at.len(), 1, "{at:?}");
         assert!((15_000..16_500).contains(&at[0]), "{at:?}");
+        // A guitar coming in over the same beat: only part of the midrange rises, and the loudness barely moves.
+        let at = changes(60, |t| {
+            let mut bars = [0.35; BANDS];
+            if t >= 40_000 {
+                bars[18..30].fill(0.55);
+            }
+            (bars, if t >= 40_000 { 0.63 } else { 0.6 })
+        });
+        assert_eq!(at.len(), 1, "{at:?}");
+        assert!((40_000..41_800).contains(&at[0]), "{at:?}");
     }
 
     #[test]
