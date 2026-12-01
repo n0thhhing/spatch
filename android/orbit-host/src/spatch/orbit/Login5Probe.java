@@ -10,6 +10,7 @@ import com.spotify.authentication.login5.Login5Configuration;
 import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
 import com.spotify.connectivity.AnalyticsDelegate;
 import com.spotify.connectivity.ApplicationScopeConfiguration;
+import com.spotify.connectivity.AuthenticatedScopeConfiguration;
 import com.spotify.connectivity.ConnectionType;
 import com.spotify.connectivity.ConnectivitySdk;
 import com.spotify.connectivity.MobileDeviceInfo;
@@ -72,7 +73,8 @@ final class Login5Probe {
                 NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
                     String result = probeScope(thread, router, files, analytics, config, traffic, credentials,
-                            connectivity, new Login5Configuration(clientId, deviceId));
+                            connectivity, new Login5Configuration(clientId, deviceId),
+                            new AuthenticatedScopeConfiguration(clientId, deviceId, cachePath));
                     runOnCore(thread, () -> requireEmpty(credentials));
                     if (backend.requests() != 3) {
                         throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
@@ -96,7 +98,7 @@ final class Login5Probe {
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeFileIO files,
             AnalyticsDelegate analytics, ApplicationScopeConfiguration config, NativeTrafficSetupImpl traffic,
             NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
-            Login5Configuration loginConfig) throws Exception {
+            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig) throws Exception {
         NativeConnectionTypeProvider connectionType = onCore(thread, () -> DefaultConnectionTypeProvider.create(connectivity));
         try {
             NativeConnectivityPolicyProvider policy = onCore(thread, () -> DefaultConnectivityPolicyProvider.create(connectivity));
@@ -105,11 +107,16 @@ final class Login5Probe {
                         connectionType, policy, credentials, config, null, traffic, files));
                 try {
                     byte[] success = probeAuthenticate(thread, scope, credentials);
-                    NativeSessionProbe.run(thread, router, scope, loginConfig, success, credentials);
+                    runOnCore(thread, () -> {
+                        connectivity.setNetworkAllowed(false);
+                        connectivity.setConnectionType(ConnectionType.NONE, false);
+                    });
+                    String productState = NativeSessionProbe.run(thread, router, scope, loginConfig, success,
+                            credentials, authConfig, analytics, files);
                     runOnCore(thread, () -> requireEmpty(credentials));
                     return "Orbit OAuth getToken verified the fixture token.\n"
-                            + "Session/writeProductStateToLegacyStorage acknowledged fixture metadata for "
-                            + MockLogin5Backend.USERNAME + ". Credential storage is empty.";
+                            + "ProductState/GetValues read " + productState + " for " + MockLogin5Backend.USERNAME
+                            + ". Credential storage is empty.";
                 } finally {
                     runOnCore(thread, () -> {
                         try {

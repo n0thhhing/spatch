@@ -11,11 +11,6 @@ class	com/spotify/appstorage/userdirectoryimpl/NativeUserDirectoryManagerImpl
 class	com/spotify/authentication/accounts/AccountsConfiguration
 interface	com/spotify/authentication/accountssetup/NativeAccountsSetup
 	method	getNThis	()J
-class	com/spotify/authentication/accountssetupimpl/NativeAccountsSetupImpl
-	field	nThis	J
-	constructor	<init>	()V
-	native	destroy	()V
-	static-native	create	(Lcom/spotify/authentication/accounts/AccountsConfiguration;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/authentication/accountssetupimpl/NativeAccountsSetupImpl;
 class	com/spotify/authentication/credentials/SerializableCredentials
 	field	authBlob	[B
 	field	deviceId	Ljava/lang/String;
@@ -27,11 +22,6 @@ interface	com/spotify/authentication/oauthsetup/NativeOAuthSetup
 	method	getNThis	()J
 interface	com/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup
 	method	getNThis	()J
-class	com/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetupImpl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	static-native	create	(Lcom/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration;Lcom/spotify/connectivity/NativeAuthenticatedScopeAPI;Lcom/spotify/authentication/accountssetup/NativeAccountsSetup;Lcom/spotify/authentication/oauthsetup/NativeOAuthSetup;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;)Lcom/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetupImpl;
 class	com/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration
 interface	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
 class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainFactoryImpl
@@ -58,7 +48,6 @@ class	com/spotify/concurrency/asyncimpl/AndroidSystemTraceBridge
 	static-method	setCounter	(Ljava/lang/String;J)V
 interface	com/spotify/connectivity/AnalyticsDelegate
 	method	logEvent	([B[B)V
-class	com/spotify/connectivity/AuthenticatedScopeConfiguration
 interface	com/spotify/connectivity/ConnectionTypeProvider
 	method	addObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
 	method	getConnectionType	()Lcom/spotify/connectivity/ConnectionType;
@@ -75,11 +64,6 @@ class	com/spotify/connectivity/ConnectivitySdk
 	static-native	setMobileDeviceInfo	(Lcom/spotify/connectivity/MobileDeviceInfo;)V
 interface	com/spotify/connectivity/NativeApplicationScopeAPI
 	method	getNThis	()J
-class	com/spotify/connectivity/NativeAuthenticatedScope
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/pubsubsetup/NativePubSubSetup;Lcom/spotify/connectivity/AnalyticsDelegate;Lcom/spotify/connectivity/AuthenticatedScopeConfiguration;Lcom/spotify/fileaccess/fileio/NativeFileIO;)Lcom/spotify/connectivity/NativeAuthenticatedScope;
 interface	com/spotify/connectivity/NativeAuthenticatedScopeAPI
 	method	getNThis	()J
 class	com/spotify/connectivity/NativeConnectionTypeProvider	com/spotify/connectivity/ConnectionTypeProvider
@@ -187,12 +171,6 @@ class	com/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManag
 	static-native	create	(Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/connectivity/Scheduler;Lcom/spotify/connectivity/AnalyticsDelegate;Z)Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;
 interface	com/spotify/connectivity/pubsubsetup/NativePubSubSetup
 	method	getNThis	()J
-class	com/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	static-native	create	(Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/authentication/oauthsetup/NativeOAuthSetup;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl;
-	static-native	createForKids	(Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/auth/NativeSessionAPI;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl;
 interface	com/spotify/connectivity/trafficsetup/NativeTrafficSetup
 	method	getNThis	()J
 interface	com/spotify/contentdelivery/mediaprocessing/CreateProcessorResult
@@ -248,17 +226,9 @@ class	com/spotify/coremediarenderer/videosinkimpl/NativeVideoSinkImpl
 	static-native	nativeIsPlaceholderSurfaceSupported	()Z
 	static-native	nativeSetVsyncTiming	(JJ)V
 interface	com/spotify/cosmos/cosmos/Lifetime
-class	com/spotify/cosmos/cosmos/Request
-	field	action	Ljava/lang/String;
-	field	body	[B
-	field	headers	Ljava/util/Map;
-	field	uri	Ljava/lang/String;
-interface	com/spotify/cosmos/cosmos/ResolveCallback
-class	com/spotify/cosmos/cosmos/Response
-	method	<init>	(ILjava/lang/String;Ljava/util/Map;[B)V
-class	com/spotify/cosmos/cosmosimpl/NativeLifetime
+class	com/spotify/cosmos/cosmosimpl/NativeLifetime	com/spotify/cosmos/cosmos/Lifetime
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 interface	com/spotify/cosmos/cosmosimpl/Scheduler
 	method	isOnSchedulerThread	()Z
@@ -303,9 +273,6 @@ interface	com/spotify/fileaccess/fileio/NativeFileIO
 	method	getNThis	()J
 class	com/spotify/jvm/jni/NativeCrashDiagnostics
 	static-native	crash	()V
-class	com/spotify/jvm/jni/NativeHelpers
-	static-method	byteArrayToMap	([B)Ljava/util/Map;
-	static-method	mapToByteArray	(Ljava/util/Map;)[B
 class	com/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate
 	field	nThis	J
 	method	<init>	()V
@@ -323,9 +290,6 @@ class	com/spotify/offline/NativeForegroundObserver
 	native	onForeground	(Z)V
 class	com/spotify/offline/NativeForegroundProvider
 class	com/spotify/offline/NativeOfflinePluginRegistry
-class	com/spotify/performance/coldstartupmusicintegration/ColdStartupCppForwarder
-	static-method	logColdStartupMetadata	(Ljava/lang/String;Ljava/lang/String;)V
-	static-method	logCoreTimeKeeperPoint	(Ljava/lang/String;JJLjava/lang/String;)V
 class	com/spotify/performancesdk/observationplatform/impl/SeqlockNative
 	static-native	loadSequenceAcquire	(J)I
 	static-native	storeSequenceRelease	(JI)V

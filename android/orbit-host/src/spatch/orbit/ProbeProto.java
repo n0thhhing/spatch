@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 final class ProbeProto {
     private ProbeProto() {}
@@ -33,6 +35,20 @@ final class ProbeProto {
         byte[] nested = readBytes(input);
         if (input.available() != 0) throw new IOException("Unexpected fields after the protobuf result");
         return nested;
+    }
+
+    static String stringMapValue(byte[] message, int field, String key) throws IOException {
+        byte[] expectedKey = key.getBytes(StandardCharsets.UTF_8);
+        DataInputStream input = new DataInputStream(new ByteArrayInputStream(message));
+        String value = null;
+        while (input.available() > 0) {
+            if (readVarint(input) != ((field << 3) | 2)) throw new IOException("Unexpected field in map reply");
+            byte[] entry = readBytes(input);
+            if (Arrays.equals(bytes(entry, 1), expectedKey)) {
+                value = new String(bytes(entry, 2), StandardCharsets.UTF_8);
+            }
+        }
+        return value;
     }
 
     private static Object readField(byte[] message, int field, int wire) throws IOException {
