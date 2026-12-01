@@ -98,7 +98,7 @@ final class OrbitBoot {
 
     private static String probeServerTime(NativeTimerManagerThreadImpl thread, NativeApplicationScopeImpl scope)
             throws Exception {
-        FirstReply first = new FirstReply();
+        ProbeReplies first = new ProbeReplies();
         try {
             runOnCore(thread, () -> {
                 byte[] cacheId = scope.getCacheId();

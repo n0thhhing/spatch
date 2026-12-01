@@ -4,6 +4,7 @@ import static spatch.orbit.OrbitBoot.onCore;
 import static spatch.orbit.OrbitBoot.runOnCore;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
 import com.spotify.connectivity.AnalyticsDelegate;
@@ -20,30 +21,33 @@ import com.spotify.connectivity.connectivitysdkpolicyimpl.DefaultConnectionTypeP
 import com.spotify.connectivity.connectivitysdkpolicyimpl.DefaultConnectivityPolicyProvider;
 import com.spotify.connectivity.connectivitysdkpolicyimpl.NativeConnectivityManager;
 import com.spotify.connectivity.trafficsetupimpl.NativeTrafficSetupImpl;
+import com.spotify.core.http.NativeHttpConnection;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
 import com.spotify.esperanto.esperanto.Transport;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import com.spotify.fileaccess.fileio.NativeFileIO;
 import com.spotify.prefs.prefsimpl.NativePrefs;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.UUID;
 
 final class Login5Probe {
     private static final String SERVICE = "spotify.authentication.login5.impl.proto.Login5";
     private static final String METHOD = "authenticate";
-    // AuthenticateResult.failure is field 2 and its enum reason is field 1.
-    private static final byte[] HTTP_TRANSPORT_ERROR = {0x12, 2, 0x08, 4};
-
+    private static final String PROCEED = "codeRequiredProceed";
     private Login5Probe() {}
 
     static String run(Context context, String cachePath, NativeTimerManagerThreadImpl thread, NativeRouter router,
             NativePrefs prefs, NativeFileIO files) throws Exception {
+        if (context.checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED) {
+            throw new IllegalStateException("The Login5 mock requires an app without internet permission");
+        }
         String packageName = context.getPackageName();
         String clientId = UUID.nameUUIDFromBytes(packageName.getBytes(StandardCharsets.UTF_8))
                 .toString().replace("-", "");
         String deviceId = UUID.randomUUID().toString().replace("-", "");
+        MockLogin5Backend backend = new MockLogin5Backend(clientId, deviceId);
         ApplicationScopeConfiguration config = new ApplicationScopeConfiguration(
                 clientId, deviceId, cachePath, Build.MODEL, packageName);
         AnalyticsDelegate analytics = (name, bytes) -> {
@@ -55,18 +59,21 @@ final class Login5Probe {
             return NativeConnectivityManager.create(router, thread::post, analytics, false);
         });
         try {
+            NativeHttpConnection.installMock(thread::post, backend::respond);
             runOnCore(thread, () -> {
-                connectivity.setConnectionType(ConnectionType.NONE, false);
-                connectivity.setNetworkAllowed(false);
-                if (connectivity.isNetworkAllowed()) {
-                    throw new IllegalStateException("Pre-login probe requires offline connectivity");
-                }
+                // Orbit must reach the HTTP bridge while the Android app itself stays offline.
+                connectivity.setConnectionType(ConnectionType.WLAN, false);
+                connectivity.setNetworkAllowed(true);
             });
             NativeTrafficSetupImpl traffic = onCore(thread, NativeTrafficSetupImpl::create);
             try {
                 NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
-                    return probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
+                    String challenge = probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
+                    if (backend.requests() != 2) {
+                        throw new IllegalStateException("Expected two mock Login5 requests, saw " + backend.requests());
+                    }
+                    return challenge;
                 } finally {
                     runOnCore(thread, credentials::destroy);
                 }
@@ -74,7 +81,11 @@ final class Login5Probe {
                 runOnCore(thread, traffic::destroy);
             }
         } finally {
-            runOnCore(thread, connectivity::destroy);
+            try {
+                runOnCore(thread, connectivity::destroy);
+            } finally {
+                NativeHttpConnection.clearMock();
+            }
         }
     }
 
@@ -108,52 +119,72 @@ final class Login5Probe {
 
     private static String probeAuthenticate(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
             NativeCredentialsStorage credentials) throws Exception {
-        FirstReply first = new FirstReply();
-        byte[] reply;
+        ProbeReplies exchange = new ProbeReplies();
         try {
-            runOnCore(thread, () -> {
+            NativeTransport transport = onCore(thread, () -> {
                 requireEmpty(credentials);
-                Transport transport = scope.getNativeLogin5Transport();
-                if (!(transport instanceof NativeTransport)) {
+                Transport login = scope.getNativeLogin5Transport();
+                if (!(login instanceof NativeTransport)) {
                     throw new IllegalStateException("Orbit did not provide a native Login5 transport");
                 }
-                ((NativeTransport) transport).subscribe(first, SERVICE, METHOD, emailRequest());
+                NativeTransport nativeLogin = (NativeTransport) login;
+                nativeLogin.subscribe(exchange, SERVICE, METHOD, emailRequest());
+                return nativeLogin;
             });
-            reply = first.await();
+            byte[] challenge = ProbeProto.onlyMessage(exchange.await(), 3);
+            verifyChallenge(challenge);
+            byte[] challengeContext = ProbeProto.bytes(challenge, 1);
+            runOnCore(thread, () -> requireEmpty(credentials));
+            probeWrongCode(thread, transport, challengeContext);
+            byte[] retry = ProbeProto.onlyMessage(exchange.awaitFollowup(), 3);
+            verifyChallenge(retry);
+            if (ProbeProto.number(ProbeProto.bytes(retry, 2), 6) != 1) {
+                throw new IllegalStateException("Orbit did not advance the email-code retry count");
+            }
         } finally {
-            runOnCore(thread, first::close);
+            runOnCore(thread, exchange::close);
         }
         runOnCore(thread, () -> requireEmpty(credentials));
-        if (!Arrays.equals(reply, HTTP_TRANSPORT_ERROR)) {
-            throw new IllegalStateException("Login5 did not return httpTransportError for the offline email request");
+        return "Login5 returned a six-digit email-code challenge and retry 1 after rejection. Credential storage is empty.";
+    }
+
+    private static void verifyChallenge(byte[] challenge) throws IOException {
+        byte[] challengeContext = ProbeProto.bytes(challenge, 1);
+        byte[] code = ProbeProto.bytes(challenge, 2);
+        if (ProbeProto.bytes(challengeContext, 1).length == 0 || ProbeProto.number(code, 1) != 2
+                || ProbeProto.number(code, 2) != MockLogin5Backend.CODE_LENGTH
+                || !MockLogin5Backend.EMAIL.equals(new String(ProbeProto.bytes(code, 7), StandardCharsets.UTF_8))) {
+            throw new IllegalStateException("Orbit returned an unexpected email-code challenge");
         }
-        return "Login5 authenticate returned httpTransportError (4). Credential storage is empty.";
+    }
+
+    private static void probeWrongCode(NativeTimerManagerThreadImpl thread, NativeTransport transport,
+            byte[] challengeContext) throws Exception {
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        ProbeProto.bytes(request, 1, challengeContext);
+        ProbeProto.bytes(request, 2, MockLogin5Backend.WRONG_CODE.getBytes(StandardCharsets.UTF_8));
+        ProbeReplies acknowledgment = new ProbeReplies();
+        try {
+            runOnCore(thread, () -> transport.request(acknowledgment, SERVICE, PROCEED, request.toByteArray()));
+            ProbeProto.onlyMessage(acknowledgment.await(), 1);
+        } finally {
+            runOnCore(thread, acknowledgment::close);
+        }
     }
 
     private static byte[] emailRequest() {
         ByteArrayOutputStream email = new ByteArrayOutputStream();
-        writeField(email, 1, "orbit-probe@example.invalid".getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(email, 1, MockLogin5Backend.EMAIL.getBytes(StandardCharsets.UTF_8));
 
         ByteArrayOutputStream credentials = new ByteArrayOutputStream();
-        writeField(credentials, 13, email.toByteArray());
+        ProbeProto.bytes(credentials, 13, email.toByteArray());
 
         ByteArrayOutputStream request = new ByteArrayOutputStream();
-        writeField(request, 1, credentials.toByteArray());
-        writeField(request, 2, "spatch.orbit://login5".getBytes(StandardCharsets.UTF_8));
-        writeField(request, 3, "en-US".getBytes(StandardCharsets.UTF_8));
-        writeField(request, 5, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(request, 1, credentials.toByteArray());
+        ProbeProto.bytes(request, 2, "spatch.orbit://login5".getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(request, 3, "en-US".getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(request, 5, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
         return request.toByteArray();
-    }
-
-    private static void writeField(ByteArrayOutputStream output, int number, byte[] value) {
-        output.write((number << 3) | 2);
-        int length = value.length;
-        while (length >= 0x80) {
-            output.write((length & 0x7f) | 0x80);
-            length >>>= 7;
-        }
-        output.write(length);
-        output.write(value, 0, value.length);
     }
 
     private static void requireEmpty(NativeCredentialsStorage credentials) {

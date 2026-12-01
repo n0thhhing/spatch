@@ -19,10 +19,19 @@ public final class NativeTransport implements Transport {
     }
 
     public void subscribe(ObservableEmitter emitter, String service, String method, byte[] payload) {
+        requireOpen();
+        handleStreamSubscription(emitter, service, method, payload);
+    }
+
+    public void request(SingleEmitter emitter, String service, String method, byte[] payload) {
+        requireOpen();
+        handleSingleSubscription(emitter, service, method, payload);
+    }
+
+    private void requireOpen() {
         if (!isOpen()) {
             throw new IllegalStateException("Orbit transport is closed");
         }
-        handleStreamSubscription(emitter, service, method, payload);
     }
 
     public native byte[] callSync(String service, String method, byte[] payload);

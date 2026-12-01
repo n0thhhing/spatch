@@ -1,24 +1,33 @@
 package spatch.orbit;
 
 import io.reactivex.rxjava3.core.ObservableEmitter;
+import io.reactivex.rxjava3.core.SingleEmitter;
 import io.reactivex.rxjava3.functions.Cancellable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-final class FirstReply implements ObservableEmitter, AutoCloseable {
+final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoCloseable {
     private final CompletableFuture<byte[]> reply = new CompletableFuture<>();
+    private final CompletableFuture<byte[]> followup = new CompletableFuture<>();
     private Cancellable cancellable;
     private boolean closed;
 
     @Override
     public void onNext(Object value) {
         if (value instanceof byte[]) {
-            reply.complete(((byte[]) value).clone());
+            byte[] bytes = ((byte[]) value).clone();
+            if (!reply.complete(bytes)) followup.complete(bytes);
         } else {
-            reply.completeExceptionally(new IllegalStateException("Orbit delivered a non-byte response"));
+            IllegalStateException error = new IllegalStateException("Orbit delivered a non-byte response");
+            if (!reply.completeExceptionally(error)) followup.completeExceptionally(error);
         }
+    }
+
+    @Override
+    public void onSuccess(Object value) {
+        onNext(value);
     }
 
     @Override
@@ -35,6 +44,10 @@ final class FirstReply implements ObservableEmitter, AutoCloseable {
         return reply.get(5, TimeUnit.SECONDS);
     }
 
+    byte[] awaitFollowup() throws InterruptedException, ExecutionException, TimeoutException {
+        return followup.get(5, TimeUnit.SECONDS);
+    }
+
     @Override
     public void close() {
         Cancellable dispose;
@@ -44,6 +57,7 @@ final class FirstReply implements ObservableEmitter, AutoCloseable {
             closed = true;
         }
         reply.cancel(false);
+        followup.cancel(false);
         if (dispose != null) dispose.cancel();
     }
 }

@@ -253,24 +253,6 @@ class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 	native	tokenExchangeTransport	()Lcom/spotify/esperanto/esperanto/Transport;
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/remoteconfig/NativeRemoteConfig;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/NativeAuthenticatedScope;Lcom/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup;Lcom/spotify/core/core/NativeApplicationScope;Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;Lcom/spotify/appstorage/userdirectory/NativeUserDirectoryManager;Lcom/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration;Lcom/spotify/offline/NativeOfflinePluginRegistry;Lcom/spotify/offline/NativeForegroundProvider;Lcom/spotify/fileaccess/fileio/NativeFileIO;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/native_crypto/NativeCryptoProvider;)Lcom/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl;
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/remoteconfig/NativeRemoteConfig;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/NativeAuthenticatedScope;Lcom/spotify/core/core/NativeApplicationScope;Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;Lcom/spotify/appstorage/userdirectory/NativeUserDirectoryManager;Lcom/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration;Lcom/spotify/offline/NativeOfflinePluginRegistry;Lcom/spotify/offline/NativeForegroundProvider;Lcom/spotify/fileaccess/fileio/NativeFileIO;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/native_crypto/NativeCryptoProvider;)Lcom/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl;
-class	com/spotify/core/http/HttpOptions
-	method	<init>	(JJZIIZ)V
-class	com/spotify/core/http/HttpRequest
-	method	<init>	(Ljava/lang/String;Ljava/lang/String;[B[B)V
-class	com/spotify/core/http/HttpResponse
-	method	getHeaders	()Ljava/lang/String;
-	method	getStatus	()I
-	method	getUrl	()Ljava/lang/String;
-class	com/spotify/core/http/NativeHttpConnection
-	field	nThis	J
-	field	nativeLock	Ljava/lang/Object;
-	method	<init>	()V
-	native	onBytesAvailable	([BI)V
-	native	onComplete	(Z)V
-	native	onError	(I)V
-	native	onHeaders	(Lcom/spotify/core/http/HttpResponse;)V
-	native	onMetrics	(Lspotify/connectivity/http/proto/ConnectionMetrics;)V
-	native	onRedirect	()V
 class	com/spotify/coremediarenderer/bridge/CmrBridge
 	field	nThis	J
 	method	<init>	()V

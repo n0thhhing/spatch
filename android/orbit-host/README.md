@@ -17,6 +17,8 @@ adb -s <emulator-serial> install -r dist/orbit-host.apk
 adb -s <emulator-serial> shell am start -W -n spatch.orbit/.OrbitActivity
 ```
 
-The activity first verifies a local `ServerTimeProvider/serverTime` Esperanto reply. It then opens Orbit's pre-login connectivity scope and sends an email request for `orbit-probe@example.invalid` to `spotify.authentication.login5.impl.proto.Login5/authenticate` through `getNativeLogin5Transport()`. It checks for `httpTransportError` (reason 4), cancels the stream, and verifies that native credential storage has neither a current credential nor saved usernames, before or after the call. **Orbit Login5 pre-login verified** appears after both scopes shut down.
+The activity verifies a local `ServerTimeProvider/serverTime` reply, then opens Orbit's pre-login scope and calls Login5 `authenticate` with `orbit-probe@example.invalid`. The in-process HTTP mock checks Orbit's outbound client ID, device ID, and fixture email before returning a six-digit email challenge. The host decodes the challenge and submits the deliberately invalid fixture code through `codeRequiredProceed`. The mock checks the returned login context and rejects the code. Orbit emits the challenge again with retry count 1.
 
-The probe derives its test client ID from `spatch.orbit` and generates a device ID for each run. It keeps the connectivity manager offline and has no internet permission. Orbit handles the email request locally and reports `http_error_forced_offline` when it reaches the HTTP layer.
+The host checks that native storage has no current credential and zero saved usernames before the request, after the first challenge, and after the retry. **Orbit Login5 pre-login verified** appears after both native scopes shut down.
+
+The probe derives its test client ID from `spatch.orbit` and generates its own device ID for each run. It simulates reachability inside Orbit solely to exercise the HTTP bridge. Android internet access is absent, and the bridge serves both replies in process. It returns an error for traffic outside the fixture.

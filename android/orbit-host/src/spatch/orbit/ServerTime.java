@@ -14,11 +14,11 @@ final class ServerTime {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(payload));
         long currentTime = 0;
         while (input.available() > 0) {
-            long tag = readVarint(input);
+            long tag = ProbeProto.readVarint(input);
             if (tag == 8) {
-                currentTime = readVarint(input);
+                currentTime = ProbeProto.readVarint(input);
             } else if (tag == 16) {
-                readVarint(input);
+                ProbeProto.readVarint(input);
             } else {
                 throw new IOException("Unexpected field in Orbit's server-time response: " + tag);
             }
@@ -27,16 +27,5 @@ final class ServerTime {
             throw new IOException("Orbit's server-time response has no positive currentTimeMillis");
         }
         return currentTime;
-    }
-
-    private static long readVarint(DataInputStream input) throws IOException {
-        long value = 0;
-        for (int shift = 0; shift < 64; shift += 7) {
-            int next = input.readUnsignedByte();
-            if (shift == 63 && next > 1) break;
-            value |= (long) (next & 0x7f) << shift;
-            if (next < 0x80) return value;
-        }
-        throw new IOException("Invalid varint in Orbit's server-time response");
     }
 }
