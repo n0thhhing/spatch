@@ -1,5 +1,8 @@
 package spatch.orbit;
 
+import static spatch.orbit.OrbitBoot.onCore;
+import static spatch.orbit.OrbitBoot.runOnCore;
+
 import android.content.Context;
 import android.os.Build;
 import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
@@ -23,77 +26,112 @@ import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import com.spotify.fileaccess.fileio.NativeFileIO;
 import com.spotify.prefs.prefsimpl.NativePrefs;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 
 final class Login5Probe {
+    private static final String SERVICE = "spotify.authentication.login5.impl.proto.Login5";
+    private static final String METHOD = "authenticate";
+    // AuthenticateResult.failure is field 2 and its enum reason is field 1.
+    private static final byte[] UNSUPPORTED_AUTHENTICATION_METHOD = {0x12, 2, 0x08, 5};
+
     private Login5Probe() {}
 
     static String run(Context context, String cachePath, NativeTimerManagerThreadImpl thread, NativeRouter router,
-            NativePrefs prefs, NativeFileIO files) {
+            NativePrefs prefs, NativeFileIO files) throws Exception {
         String packageName = context.getPackageName();
         String clientId = UUID.nameUUIDFromBytes(packageName.getBytes(StandardCharsets.UTF_8))
                 .toString().replace("-", "");
         String deviceId = UUID.randomUUID().toString().replace("-", "");
         ApplicationScopeConfiguration config = new ApplicationScopeConfiguration(
                 clientId, deviceId, cachePath, Build.MODEL, packageName);
-        ConnectivitySdk.setMobileDeviceInfo(new MobileDeviceInfo(context.getResources(), cachePath, packageName));
         AnalyticsDelegate analytics = (name, bytes) -> {
             // The probe has no event transport.
         };
 
-        NativeConnectivityManager connectivity = NativeConnectivityManager.create(router, thread::post, analytics, false);
+        NativeConnectivityManager connectivity = onCore(thread, () -> {
+            ConnectivitySdk.setMobileDeviceInfo(new MobileDeviceInfo(context.getResources(), cachePath, packageName));
+            return NativeConnectivityManager.create(router, thread::post, analytics, false);
+        });
         try {
-            connectivity.setConnectionType(ConnectionType.NONE, false);
-            connectivity.setNetworkAllowed(false);
-            if (connectivity.isNetworkAllowed()) {
-                throw new IllegalStateException("Pre-login probe requires offline connectivity");
-            }
-            NativeTrafficSetupImpl traffic = NativeTrafficSetupImpl.create();
+            runOnCore(thread, () -> {
+                connectivity.setConnectionType(ConnectionType.NONE, false);
+                connectivity.setNetworkAllowed(false);
+                if (connectivity.isNetworkAllowed()) {
+                    throw new IllegalStateException("Pre-login probe requires offline connectivity");
+                }
+            });
+            NativeTrafficSetupImpl traffic = onCore(thread, NativeTrafficSetupImpl::create);
             try {
-                NativeCredentialsStorage credentials = PrefsCredentialsStorage.create(prefs, deviceId);
+                NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
                     return probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
                 } finally {
-                    credentials.destroy();
+                    runOnCore(thread, credentials::destroy);
                 }
             } finally {
-                traffic.destroy();
+                runOnCore(thread, traffic::destroy);
             }
         } finally {
-            connectivity.destroy();
+            runOnCore(thread, connectivity::destroy);
         }
     }
 
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeFileIO files,
             AnalyticsDelegate analytics, ApplicationScopeConfiguration config, NativeTrafficSetupImpl traffic,
-            NativeCredentialsStorage credentials, NativeConnectivityManager connectivity) {
-        NativeConnectionTypeProvider connectionType = DefaultConnectionTypeProvider.create(connectivity);
+            NativeCredentialsStorage credentials, NativeConnectivityManager connectivity) throws Exception {
+        NativeConnectionTypeProvider connectionType = onCore(thread, () -> DefaultConnectionTypeProvider.create(connectivity));
         try {
-            NativeConnectivityPolicyProvider policy = DefaultConnectivityPolicyProvider.create(connectivity);
+            NativeConnectivityPolicyProvider policy = onCore(thread, () -> DefaultConnectivityPolicyProvider.create(connectivity));
             try {
-                NativeApplicationScope scope = NativeApplicationScope.create(thread, router, analytics,
-                        connectionType, policy, credentials, config, null, traffic, files);
+                NativeApplicationScope scope = onCore(thread, () -> NativeApplicationScope.create(thread, router, analytics,
+                        connectionType, policy, credentials, config, null, traffic, files));
                 try {
-                    Transport transport = scope.getNativeLogin5Transport();
-                    if (!(transport instanceof NativeTransport) || !((NativeTransport) transport).isOpen()) {
-                        throw new IllegalStateException("Orbit did not create a Login5 transport");
-                    }
-                    if (credentials.getStoredCredentials() != null || !credentials.getSavedUsernames().isEmpty()) {
-                        throw new IllegalStateException("Pre-login probe expected empty credential storage");
-                    }
-                    return "Login5 native transport ready with empty credential storage";
+                    return probeAuthenticate(thread, scope, credentials);
                 } finally {
-                    try {
-                        scope.prepareForShutdown();
-                    } finally {
-                        scope.destroy();
-                    }
+                    runOnCore(thread, () -> {
+                        try {
+                            scope.prepareForShutdown();
+                        } finally {
+                            scope.destroy();
+                        }
+                    });
                 }
             } finally {
-                policy.destroy();
+                runOnCore(thread, policy::destroy);
             }
         } finally {
-            connectionType.destroy();
+            runOnCore(thread, connectionType::destroy);
+        }
+    }
+
+    private static String probeAuthenticate(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
+            NativeCredentialsStorage credentials) throws Exception {
+        FirstReply first = new FirstReply();
+        byte[] reply;
+        try {
+            runOnCore(thread, () -> {
+                requireEmpty(credentials);
+                Transport transport = scope.getNativeLogin5Transport();
+                if (!(transport instanceof NativeTransport)) {
+                    throw new IllegalStateException("Orbit did not provide a native Login5 transport");
+                }
+                ((NativeTransport) transport).subscribe(first, SERVICE, METHOD, new byte[0]);
+            });
+            reply = first.await();
+        } finally {
+            runOnCore(thread, first::close);
+        }
+        runOnCore(thread, () -> requireEmpty(credentials));
+        if (!Arrays.equals(reply, UNSUPPORTED_AUTHENTICATION_METHOD)) {
+            throw new IllegalStateException("Login5 returned an unexpected reply to the credential-free request");
+        }
+        return "Login5 authenticate returned unsupportedAuthenticationMethod (5); credential storage is empty";
+    }
+
+    private static void requireEmpty(NativeCredentialsStorage credentials) {
+        if (credentials.getStoredCredentials() != null || !credentials.getSavedUsernames().isEmpty()) {
+            throw new IllegalStateException("Pre-login probe expected empty credential storage");
         }
     }
 }

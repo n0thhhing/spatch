@@ -86,7 +86,7 @@ final class OrbitBoot {
                         }
                     });
                 }
-                String login5 = onCore(thread, () -> Login5Probe.run(context, cachePath, thread, router, prefs, files));
+                String login5 = Login5Probe.run(context, cachePath, thread, router, prefs, files);
                 return serverTime + "\n" + login5;
             } finally {
                 runOnCore(thread, files::destroy);
@@ -119,7 +119,7 @@ final class OrbitBoot {
         }
     }
 
-    private static <T> T onCore(NativeTimerManagerThreadImpl thread, Callable<T> action) throws Exception {
+    static <T> T onCore(NativeTimerManagerThreadImpl thread, Callable<T> action) throws Exception {
         FutureTask<T> task = new FutureTask<>(() -> {
             if (!thread.isCurrentThread()) {
                 throw new IllegalStateException("Orbit task ran outside its core thread");
@@ -130,7 +130,7 @@ final class OrbitBoot {
         return task.get();
     }
 
-    private static void runOnCore(NativeTimerManagerThreadImpl thread, Runnable action) throws Exception {
+    static void runOnCore(NativeTimerManagerThreadImpl thread, Runnable action) throws Exception {
         onCore(thread, () -> {
             action.run();
             return null;

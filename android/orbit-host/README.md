@@ -17,6 +17,6 @@ adb -s <emulator-serial> install -r dist/orbit-host.apk
 adb -s <emulator-serial> shell am start -W -n spatch.orbit/.OrbitActivity
 ```
 
-The activity first verifies a local `ServerTimeProvider/serverTime` Esperanto reply. It then opens Orbit's pre-login connectivity scope and checks that `getNativeLogin5Transport()` returns a live native transport and that native credential storage has neither a current credential nor saved usernames. **Orbit Login5 pre-login verified** appears after both scopes shut down.
+The activity first verifies a local `ServerTimeProvider/serverTime` Esperanto reply. It then opens Orbit's pre-login connectivity scope and sends an empty protobuf request to `spotify.authentication.login5.impl.proto.Login5/authenticate` through `getNativeLogin5Transport()`. It checks for the `unsupportedAuthenticationMethod` failure (reason 5), cancels the stream, and verifies that native credential storage still has neither a current credential nor saved usernames. **Orbit Login5 pre-login verified** appears after both scopes shut down.
 
-The probe derives its test client ID from `spatch.orbit` and generates a device ID for each run. It keeps the connectivity manager offline and has no internet permission. This tests local startup and credential storage. It sends no sign-in requests.
+The probe derives its test client ID from `spatch.orbit` and generates a device ID for each run. It keeps the connectivity manager offline and has no internet permission. The credential-free request tests Orbit's local rejection path.
