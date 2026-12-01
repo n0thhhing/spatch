@@ -1,6 +1,6 @@
 # Orbit JNI host
 
-This ARM64 Android app loads `liborbit-jni-spotify.so` from Spotify 9.2.0.2053 and starts its native application scope offline. It uses its own package, `spatch.orbit`, and requires no Spotify installation or account.
+This ARM64 Android app loads `liborbit-jni-spotify.so` from Spotify 9.2.0.2053 and starts its native application and pre-login connectivity scopes offline. It uses its own package, `spatch.orbit`, and requires no Spotify installation or account.
 
 Build from the repository root with JDK 21, Python 3, Android SDK platform 35, and Android build tools 36.
 
@@ -17,4 +17,6 @@ adb -s <emulator-serial> install -r dist/orbit-host.apk
 adb -s <emulator-serial> shell am start -W -n spatch.orbit/.OrbitActivity
 ```
 
-The activity shows **Orbit Esperanto reply verified** after subscribing to `spotify.time.esperanto.proto.ServerTimeProvider/serverTime` with an empty protobuf request. It waits up to five seconds for the first reply, decodes `currentTimeMillis`, cancels the subscription, and shuts down the scope. Orbit generates this clock reading locally. The app has no internet permission and keeps storage in its private directories. Sign-in and playback are outside the probe.
+The activity first verifies a local `ServerTimeProvider/serverTime` Esperanto reply. It then opens Orbit's pre-login connectivity scope and checks that `getNativeLogin5Transport()` returns a live native transport and that native credential storage has neither a current credential nor saved usernames. **Orbit Login5 pre-login verified** appears after both scopes shut down.
+
+The probe derives its test client ID from `spatch.orbit` and generates a device ID for each run. It keeps the connectivity manager offline and has no internet permission. This tests local startup and credential storage. It sends no sign-in requests.

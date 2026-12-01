@@ -14,8 +14,12 @@ public final class NativeTransport implements Transport {
         invalidated = true;
     }
 
+    public boolean isOpen() {
+        return !invalidated && nThis != 0;
+    }
+
     public void subscribe(ObservableEmitter emitter, String service, String method, byte[] payload) {
-        if (invalidated) {
+        if (!isOpen()) {
             throw new IllegalStateException("Orbit transport is closed");
         }
         handleStreamSubscription(emitter, service, method, payload);

@@ -18,6 +18,8 @@ def java_type(descriptor):
 def member(kind, name, descriptor, class_kind, class_name):
     if kind == "field":
         return f"    private {java_type(descriptor)} {name};"
+    if kind == "constructor" and name == "<init>" and descriptor == "()V":
+        return f"    private {class_name}() {{}}"
 
     params, result = descriptor[1:].split(")")
     types = TYPE.findall(params)
@@ -46,21 +48,24 @@ def main():
         if not line.strip():
             continue
         if not line.startswith("\t"):
-            kind, owner = line.split("\t")
-            if owner in classes or kind not in ("class", "interface"):
+            kind, owner, *interfaces = line.split("\t")
+            if owner in classes or kind not in ("class", "interface") or (interfaces and kind != "class"):
                 raise ValueError(f"Invalid class declaration {line}")
-            classes[owner] = (kind, [])
+            classes[owner] = (kind, interfaces, [])
         else:
-            classes[owner][1].append(line[1:].split("\t"))
+            classes[owner][2].append(line[1:].split("\t"))
 
-    for owner, (kind, members) in classes.items():
+    for owner, (kind, interfaces, members) in classes.items():
         package, name = owner.rsplit("/", 1)
         modifiers = "final " if kind == "class" else ""
+        declaration = f"public {modifiers}{kind} {name}"
+        if interfaces:
+            declaration += " implements " + ", ".join(interface.replace("/", ".") for interface in interfaces)
         contents = "\n\n".join(member(*row, kind, name) for row in members)
         path = output / (owner + ".java")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"package {package.replace('/', '.')};\n\n"
-                        f"public {modifiers}{kind} {name} {{\n{contents}\n}}\n")
+                        f"{declaration} {{\n{contents}\n}}\n")
 
 
 if __name__ == "__main__":

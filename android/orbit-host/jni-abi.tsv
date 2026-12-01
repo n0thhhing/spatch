@@ -13,7 +13,7 @@ interface	com/spotify/authentication/accountssetup/NativeAccountsSetup
 	method	getNThis	()J
 class	com/spotify/authentication/accountssetupimpl/NativeAccountsSetupImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	static-native	create	(Lcom/spotify/authentication/accounts/AccountsConfiguration;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/authentication/accountssetupimpl/NativeAccountsSetupImpl;
 class	com/spotify/authentication/credentials/SerializableCredentials
@@ -27,7 +27,7 @@ interface	com/spotify/authentication/login5setup/NativeLogin5Setup
 	method	getNThis	()J
 class	com/spotify/authentication/login5setupimpl/NativeLogin5SetupImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	getNativeTransport	()Lcom/spotify/esperanto/esperanto/Transport;
 	static-native	create	(Lcom/spotify/authentication/login5/Login5Configuration;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/authentication/login5setupimpl/NativeLogin5SetupImpl;
@@ -73,34 +73,22 @@ class	com/spotify/concurrency/asyncimpl/AndroidSystemTraceBridge
 	static-method	endAsyncSection	(Ljava/lang/String;I)V
 	static-method	setCounter	(Ljava/lang/String;J)V
 interface	com/spotify/connectivity/AnalyticsDelegate
-class	com/spotify/connectivity/ApplicationScopeConfiguration
+	method	logEvent	([B[B)V
 class	com/spotify/connectivity/AuthenticatedScopeConfiguration
-class	com/spotify/connectivity/ConnectionType
-	method	getValue	()I
-	static-method	connectionTypeOfValue	(I)Lcom/spotify/connectivity/ConnectionType;
 interface	com/spotify/connectivity/ConnectionTypeProvider
+	method	addObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
+	method	getConnectionType	()Lcom/spotify/connectivity/ConnectionType;
+	method	removeObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
 interface	com/spotify/connectivity/ConnectionTypeProvider$Observer
 	method	connectionTypeChanged	(Lcom/spotify/connectivity/ConnectionType;Lcom/spotify/connectivity/ConnectionType;)V
-class	com/spotify/connectivity/ConnectivityPolicy
-	method	getValue	()I
-	static-method	connectivityPolicyOfValue	(I)Lcom/spotify/connectivity/ConnectivityPolicy;
 interface	com/spotify/connectivity/ConnectivityPolicyProvider
+	method	addObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
+	method	getConnectivityPolicy	()Lcom/spotify/connectivity/ConnectivityPolicy;
+	method	removeObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
 interface	com/spotify/connectivity/ConnectivityPolicyProvider$Observer
 	method	connectivityPolicyChanged	(Lcom/spotify/connectivity/ConnectivityPolicy;Lcom/spotify/connectivity/ConnectivityPolicy;)V
 class	com/spotify/connectivity/ConnectivitySdk
 	static-native	setMobileDeviceInfo	(Lcom/spotify/connectivity/MobileDeviceInfo;)V
-class	com/spotify/connectivity/MobileDeviceInfo
-class	com/spotify/connectivity/NativeApplicationScope
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	getNativeAuthStorageTransport	()Lcom/spotify/esperanto/esperanto/Transport;
-	native	getNativeHostsProviderTransport	()Lcom/spotify/esperanto/esperanto/Transport;
-	native	getNativeLogin5Transport	()Lcom/spotify/esperanto/esperanto/Transport;
-	native	getNativeTransport	()Lcom/spotify/esperanto/esperanto/Transport;
-	native	prepareForShutdown	()V
-	native	setAppState	(ZZ)V
-	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/connectivity/AnalyticsDelegate;Lcom/spotify/connectivity/ConnectionTypeProvider;Lcom/spotify/connectivity/ConnectivityPolicyProvider;Lcom/spotify/connectivity/auth/CredentialsStorage;Lcom/spotify/connectivity/ApplicationScopeConfiguration;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/connectivity/trafficsetup/NativeTrafficSetup;Lcom/spotify/fileaccess/fileio/NativeFileIO;)Lcom/spotify/connectivity/NativeApplicationScope;
 interface	com/spotify/connectivity/NativeApplicationScopeAPI
 	method	getNThis	()J
 class	com/spotify/connectivity/NativeAuthenticatedScope
@@ -110,36 +98,37 @@ class	com/spotify/connectivity/NativeAuthenticatedScope
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/pubsubsetup/NativePubSubSetup;Lcom/spotify/connectivity/AnalyticsDelegate;Lcom/spotify/connectivity/AuthenticatedScopeConfiguration;Lcom/spotify/fileaccess/fileio/NativeFileIO;)Lcom/spotify/connectivity/NativeAuthenticatedScope;
 interface	com/spotify/connectivity/NativeAuthenticatedScopeAPI
 	method	getNThis	()J
-class	com/spotify/connectivity/NativeConnectionTypeProvider
+class	com/spotify/connectivity/NativeConnectionTypeProvider	com/spotify/connectivity/ConnectionTypeProvider
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	addObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
 	native	destroy	()V
 	native	getConnectionType	()Lcom/spotify/connectivity/ConnectionType;
 	native	removeObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
-class	com/spotify/connectivity/NativeConnectionTypeProviderObserver
+class	com/spotify/connectivity/NativeConnectionTypeProviderObserver	com/spotify/connectivity/ConnectionTypeProvider$Observer
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	connectionTypeChanged	(Lcom/spotify/connectivity/ConnectionType;Lcom/spotify/connectivity/ConnectionType;)V
 	native	destroy	()V
-class	com/spotify/connectivity/NativeConnectivityPolicyProvider
+class	com/spotify/connectivity/NativeConnectivityPolicyProvider	com/spotify/connectivity/ConnectivityPolicyProvider
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	addObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
 	native	destroy	()V
 	native	getConnectivityPolicy	()Lcom/spotify/connectivity/ConnectivityPolicy;
 	native	removeObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
-class	com/spotify/connectivity/NativeConnectivityPolicyProviderObserver
+class	com/spotify/connectivity/NativeConnectivityPolicyProviderObserver	com/spotify/connectivity/ConnectivityPolicyProvider$Observer
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	connectivityPolicyChanged	(Lcom/spotify/connectivity/ConnectivityPolicy;Lcom/spotify/connectivity/ConnectivityPolicy;)V
 	native	destroy	()V
-class	com/spotify/connectivity/NativeRunnable
+class	com/spotify/connectivity/NativeRunnable	java/lang/Runnable
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	run	()V
 interface	com/spotify/connectivity/Scheduler
+	method	post	(Ljava/lang/Runnable;)V
 class	com/spotify/connectivity/WebgateUserAgentPlatform
 	static-native	android	()Ljava/lang/String;
 	static-native	ios	()Ljava/lang/String;
@@ -150,15 +139,23 @@ class	com/spotify/connectivity/WebgateUserAgentPlatform
 	static-native	windowsX86	()Ljava/lang/String;
 	static-native	windowsX86_64	()Ljava/lang/String;
 interface	com/spotify/connectivity/auth/CredentialsStorage
+	method	deleteStoredCredentials	()V
+	method	forgetRememberMe	(Ljava/lang/String;)V
+	method	getRememberMeMode	()Z
+	method	getSavedUsernames	()Ljava/util/List;
+	method	getStoredCredentials	()Lcom/spotify/connectivity/auth/CredentialsStorage$StoredCredentialsAndUsername;
+	method	getStoredCredentialsForUser	(Ljava/lang/String;)Lcom/spotify/authentication/credentials/SerializableCredentials;
+	method	saveLoginDetails	(Lcom/spotify/authentication/credentials/SerializableCredentials;Ljava/lang/String;Z)V
+	method	setRememberMeMode	(Ljava/lang/String;Z)V
 class	com/spotify/connectivity/auth/CredentialsStorage$StoredCredentialsAndUsername
 	field	canonicalUsername	Ljava/lang/String;
 	field	credentials	Lcom/spotify/authentication/credentials/SerializableCredentials;
 	field	rememberMe	Z
 	method	<init>	(Lcom/spotify/authentication/credentials/SerializableCredentials;Ljava/lang/String;Z)V
 interface	com/spotify/connectivity/auth/LoginControllerDelegate
-class	com/spotify/connectivity/auth/NativeCredentialsStorage
+class	com/spotify/connectivity/auth/NativeCredentialsStorage	com/spotify/connectivity/auth/CredentialsStorage
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	deleteStoredCredentials	()V
 	native	destroy	()V
 	native	forgetRememberMe	(Ljava/lang/String;)V
@@ -196,7 +193,7 @@ class	com/spotify/connectivity/connectivitysdkpolicyimpl/DefaultConnectivityPoli
 	static-native	create	(Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;)Lcom/spotify/connectivity/NativeConnectivityPolicyProvider;
 class	com/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	getConnectionType	()Lcom/spotify/connectivity/ConnectionType;
 	native	getKeepAliveNetwork	()Z
@@ -224,12 +221,6 @@ class	com/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl
 	static-native	createForKids	(Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/auth/NativeSessionAPI;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl;
 interface	com/spotify/connectivity/trafficsetup/NativeTrafficSetup
 	method	getNThis	()J
-class	com/spotify/connectivity/trafficsetupimpl/NativeTrafficSetupImpl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	getCoroutineTransport	()Lcom/spotify/esperanto/esperanto/CoroutineTransport;
-	static-native	create	()Lcom/spotify/connectivity/trafficsetupimpl/NativeTrafficSetupImpl;
 interface	com/spotify/contentdelivery/mediaprocessing/CreateProcessorResult
 interface	com/spotify/contentdelivery/mediaprocessing/NativeMediaProcessorFactory
 class	com/spotify/contentdelivery/mediaprocessing/ProcessingMode
@@ -313,11 +304,6 @@ class	com/spotify/cosmos/cosmosimpl/NativeLifetime
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
-class	com/spotify/cosmos/cosmosimpl/NativeRunnable
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	internalRun	()V
 interface	com/spotify/cosmos/cosmosimpl/Scheduler
 	method	isOnSchedulerThread	()Z
 	method	post	(Ljava/lang/Runnable;)V
@@ -329,13 +315,6 @@ class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
 	method	<init>	()V
 	native	destroy	()V
 	native	internalCancel	()V
-class	com/spotify/esperanto/esperantoimpl/NativeCoroutineTransport
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	nativeCallSync	(Ljava/lang/String;Ljava/lang/String;[B)[B
-	native	startNativeSingle	(Ljava/lang/String;Ljava/lang/String;[BLcom/spotify/esperanto/esperantoimpl/SingleCallback;)V
-	native	startNativeStream	(Ljava/lang/String;Ljava/lang/String;[BLcom/spotify/esperanto/esperantoimpl/StreamCallback;)V
 class	com/spotify/esperanto/esperantoimpl/NativeObserver
 	field	nThis	J
 	method	<init>	()V

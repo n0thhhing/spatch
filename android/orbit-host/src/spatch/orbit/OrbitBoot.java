@@ -33,7 +33,7 @@ final class OrbitBoot {
         try {
             thread.start();
             try {
-                return probeRouter(thread, config);
+                return probeRouter(thread, config, context, cache.getPath());
             } finally {
                 thread.stop();
             }
@@ -42,8 +42,8 @@ final class OrbitBoot {
         }
     }
 
-    private static String probeRouter(NativeTimerManagerThreadImpl thread, ApplicationScopeConfiguration config)
-            throws Exception {
+    private static String probeRouter(NativeTimerManagerThreadImpl thread, ApplicationScopeConfiguration config,
+            Context context, String cachePath) throws Exception {
         NativeRouter router = onCore(thread, NativeRouter::create);
         try {
             runOnCore(thread, () -> router.initializeScheduling(new Scheduler() {
@@ -55,7 +55,7 @@ final class OrbitBoot {
                 }
             }));
             try {
-                return probeScope(thread, router, config);
+                return probeScope(thread, router, config, context, cachePath);
             } finally {
                 runOnCore(thread, router::deinitializeScheduling);
             }
@@ -65,7 +65,7 @@ final class OrbitBoot {
     }
 
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router,
-            ApplicationScopeConfiguration config) throws Exception {
+            ApplicationScopeConfiguration config, Context context, String cachePath) throws Exception {
         NativePrefs prefs = onCore(thread, NativePrefs::create);
         try {
             NativeFileIO files = onCore(thread, NativeFileIOImpl::create);
@@ -74,8 +74,9 @@ final class OrbitBoot {
                         onCore(thread, () -> NativeApplicationScopeImpl.create(
                                 thread, router, prefs, config, new OfflineEvents(), files)),
                         "Orbit did not create an application scope");
+                String serverTime;
                 try {
-                    return probeServerTime(thread, scope);
+                    serverTime = probeServerTime(thread, scope);
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -85,6 +86,8 @@ final class OrbitBoot {
                         }
                     });
                 }
+                String login5 = onCore(thread, () -> Login5Probe.run(context, cachePath, thread, router, prefs, files));
+                return serverTime + "\n" + login5;
             } finally {
                 runOnCore(thread, files::destroy);
             }

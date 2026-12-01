@@ -1,6 +1,8 @@
 package com.spotify.prefs.prefsimpl;
 
-public final class NativePrefs {
+import com.spotify.prefs.prefs.Prefs;
+
+public final class NativePrefs implements Prefs {
     private long nThis;
 
     private NativePrefs() {}
