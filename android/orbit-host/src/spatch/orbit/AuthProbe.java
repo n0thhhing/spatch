@@ -113,11 +113,21 @@ final class AuthProbe {
                     com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl.create(
                             login5Config, thread, login5Setup, new com.spotify.authentication.oauth.AccessToken(), unenc, router, scope,
                             new com.spotify.authentication.oauthsetupimpl.Login5BackoffConfig(), false, false);
+            // The session-create native (0xb82180) returns null when this Map is empty: it builds a std::map
+            // from the entries and aborts the session config when size()==0. The Map is the account's Product
+            // State (AccountAttribute) map; its values are strings ("1"/"0" for booleans). A populated map is
+            // required even for the stored-credential path, so seed the attributes the account reports.
+            java.util.Map<String, String> productState = new java.util.HashMap<>();
+            productState.put("type", "premium");
+            productState.put("catalogue", "premium");
+            productState.put("filter-explicit-content", "0");
             com.spotify.connectivity.auth.NativeSession session =
                     com.spotify.connectivity.auth.NativeSession.createNativeSessionWithoutAp(
-                            thread, scope, unenc, oauth, java.util.Collections.emptyMap(), deviceId);
+                            thread, scope, unenc, oauth, productState, deviceId);
 
-            return "scope + session created: session=" + (session != null) + " user=" + username;
+            if (session == null) return "scope created, session NULL";
+            String canonical = onCore(thread, session::getCanonicalUsername);
+            return "SESSION CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ")";
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
