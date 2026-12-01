@@ -6,6 +6,7 @@ import static spatch.orbit.OrbitBoot.runOnCore;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import com.spotify.authentication.login5.Login5Configuration;
 import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
 import com.spotify.connectivity.AnalyticsDelegate;
 import com.spotify.connectivity.ApplicationScopeConfiguration;
@@ -70,7 +71,8 @@ final class Login5Probe {
             try {
                 NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
-                    String result = probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
+                    String result = probeScope(thread, router, files, analytics, config, traffic, credentials,
+                            connectivity, new Login5Configuration(clientId, deviceId));
                     runOnCore(thread, () -> requireEmpty(credentials));
                     if (backend.requests() != 3) {
                         throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
@@ -93,7 +95,8 @@ final class Login5Probe {
 
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeFileIO files,
             AnalyticsDelegate analytics, ApplicationScopeConfiguration config, NativeTrafficSetupImpl traffic,
-            NativeCredentialsStorage credentials, NativeConnectivityManager connectivity) throws Exception {
+            NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
+            Login5Configuration loginConfig) throws Exception {
         NativeConnectionTypeProvider connectionType = onCore(thread, () -> DefaultConnectionTypeProvider.create(connectivity));
         try {
             NativeConnectivityPolicyProvider policy = onCore(thread, () -> DefaultConnectivityPolicyProvider.create(connectivity));
@@ -101,7 +104,10 @@ final class Login5Probe {
                 NativeApplicationScope scope = onCore(thread, () -> NativeApplicationScope.create(thread, router, analytics,
                         connectionType, policy, credentials, config, null, traffic, files));
                 try {
-                    return probeAuthenticate(thread, scope, credentials);
+                    byte[] success = probeAuthenticate(thread, scope, credentials);
+                    NativeOAuthProbe.run(thread, router, scope, loginConfig, success);
+                    runOnCore(thread, () -> requireEmpty(credentials));
+                    return "Orbit OAuth getToken verified the fixture token. Credential storage is empty.";
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -119,9 +125,10 @@ final class Login5Probe {
         }
     }
 
-    private static String probeAuthenticate(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
+    private static byte[] probeAuthenticate(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
             NativeCredentialsStorage credentials) throws Exception {
         ProbeReplies exchange = new ProbeReplies();
+        byte[] success;
         try {
             NativeTransport transport = onCore(thread, () -> {
                 requireEmpty(credentials);
@@ -145,12 +152,12 @@ final class Login5Probe {
             }
             runOnCore(thread, () -> requireEmpty(credentials));
             submitCode(thread, transport, ProbeProto.bytes(retry, 1), MockLogin5Backend.ACCEPTED_CODE);
-            verifySuccess(exchange.awaitCompletion());
+            success = verifySuccess(exchange.awaitCompletion());
         } finally {
             runOnCore(thread, exchange::close);
         }
         runOnCore(thread, () -> requireEmpty(credentials));
-        return "Login5 returned success after retry 1. Credential storage is empty.";
+        return success;
     }
 
     private static void verifyChallenge(byte[] challenge) throws IOException {
@@ -177,13 +184,14 @@ final class Login5Probe {
         }
     }
 
-    private static void verifySuccess(byte[] reply) throws IOException {
+    private static byte[] verifySuccess(byte[] reply) throws IOException {
         byte[] success = ProbeProto.onlyMessage(reply, 1);
         byte[] accessToken = ProbeProto.bytes(ProbeProto.bytes(success, 2), 1);
         if (!Arrays.equals(ProbeProto.bytes(success, 1), MockLogin5Backend.USERNAME.getBytes(StandardCharsets.UTF_8))
                 || !Arrays.equals(accessToken, MockLogin5Backend.ACCESS_TOKEN.getBytes(StandardCharsets.UTF_8))) {
             throw new IllegalStateException("Orbit returned success with an unexpected fixture identity");
         }
+        return success;
     }
 
     private static byte[] emailRequest() {

@@ -19,6 +19,8 @@ adb -s <emulator-serial> shell am start -W -n spatch.orbit/.OrbitActivity
 
 The activity verifies a local `ServerTimeProvider/serverTime` reply, then opens Orbit's pre-login scope and calls Login5 `authenticate` with `orbit-probe@example.invalid`. The in-process HTTP mock checks Orbit's outbound client ID, device ID, and fixture email before returning a six-digit email challenge. The host submits `000000` through `codeRequiredProceed`. After the mock rejects it, Orbit reissues the challenge with retry count 1. The host submits the fixture code `123456` against that challenge and verifies an `AuthenticateSuccess` with the fixture username and access token on the original stream.
 
-The host checks that native storage has no current credential and zero saved usernames before the request, after each challenge, after success, and after scope shutdown. The fixture result remains in memory for verification. **Orbit Login5 pre-login verified** appears after both native scopes shut down.
+The host passes the synthetic token and credential blob to Orbit’s OAuth setup in memory. It then calls `spotify.authentication.login5.impl.proto.AccessTokenClient/getToken` over the native Esperanto transport and compares the reply with the Login5 token. The HTTP mock still sees exactly three requests.
+
+The host checks that native storage has no current credential and zero saved usernames before the request, after each challenge, after Login5 success, after the OAuth call, and after scope shutdown. **Orbit Login5 pre-login verified** and **Orbit OAuth getToken verified the fixture token** appear after teardown.
 
 The probe derives its test client ID from `spatch.orbit` and generates its own device ID for each run. It simulates reachability inside Orbit solely to exercise the HTTP bridge. Android internet access is absent, and the bridge serves all three replies in process. It returns an error for traffic outside the fixture.
