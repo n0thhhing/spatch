@@ -17,12 +17,16 @@ import com.spotify.connectivity.auth.NativeSession;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
 import com.spotify.esperanto.esperanto.Transport;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Objects;
 
 final class NativeSessionProbe {
+    private static final String HOST_ATTRIBUTE_KEY = "spatch.host";
+    private static final String HOST_ATTRIBUTE_VALUE = "orbit-fixture";
+
     private NativeSessionProbe() {}
 
     static void run(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeApplicationScope scope,
@@ -44,7 +48,7 @@ final class NativeSessionProbe {
                     "Orbit did not create the OAuth setup");
             try {
                 verifyToken(thread, oauth, tokenBytes);
-                runOnCore(thread, () -> verifySession(thread, scope, credentials, oauth, config.deviceId, storage));
+                verifySession(thread, scope, credentials, oauth, config.deviceId, storage);
             } finally {
                 runOnCore(thread, oauth::destroy);
             }
@@ -55,26 +59,48 @@ final class NativeSessionProbe {
 
     private static void verifySession(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
             UnencryptedCredentials credentials, NativeOAuthSetupImpl oauth, String deviceId,
-            NativeCredentialsStorage storage) {
+            NativeCredentialsStorage storage) throws Exception {
         // Orbit returns null when the product attributes map is empty.
-        NativeSession session = Objects.requireNonNull(NativeSession.createNativeSessionWithoutAp(
-                thread, scope, credentials, oauth, Collections.singletonMap("spatch.host", "orbit-fixture"), deviceId),
+        NativeSession session = Objects.requireNonNull(onCore(thread, () -> NativeSession.createNativeSessionWithoutAp(
+                thread, scope, credentials, oauth, Collections.singletonMap(HOST_ATTRIBUTE_KEY, HOST_ATTRIBUTE_VALUE), deviceId)),
                 "Orbit did not create the fixture session");
         try {
-            if (!MockLogin5Backend.USERNAME.equals(session.getCanonicalUsername())) {
-                throw new IllegalStateException("Orbit session returned an unexpected fixture user");
-            }
-            Transport transport = session.getInternalTransportToNative();
-            if (!(transport instanceof NativeTransport) || !((NativeTransport) transport).isOpen()) {
-                throw new IllegalStateException("Orbit session did not open its native transport");
-            }
-            requireEmpty(storage);
-        } finally {
+            NativeTransport transport = onCore(thread, () -> {
+                if (!MockLogin5Backend.USERNAME.equals(session.getCanonicalUsername())) {
+                    throw new IllegalStateException("Orbit session returned an unexpected fixture user");
+                }
+                Transport internal = session.getInternalTransportToNative();
+                if (!(internal instanceof NativeTransport) || !((NativeTransport) internal).isOpen()) {
+                    throw new IllegalStateException("Orbit session did not open its native transport");
+                }
+                requireEmpty(storage);
+                return (NativeTransport) internal;
+            });
+            ByteArrayOutputStream pair = new ByteArrayOutputStream();
+            ProbeProto.bytes(pair, 1, HOST_ATTRIBUTE_KEY.getBytes(StandardCharsets.UTF_8));
+            ProbeProto.bytes(pair, 2, HOST_ATTRIBUTE_VALUE.getBytes(StandardCharsets.UTF_8));
+            ByteArrayOutputStream productState = new ByteArrayOutputStream();
+            ProbeProto.bytes(productState, 1, pair.toByteArray());
+            ProbeReplies reply = new ProbeReplies();
             try {
-                session.prepareForShutdown();
+                runOnCore(thread, () -> transport.request(reply,
+                        "spotify.connectivity.auth.esperanto.proto.Session", "writeProductStateToLegacyStorage",
+                        productState.toByteArray()));
+                if (reply.await().length != 0) {
+                    throw new IllegalStateException("Expected the session's empty product-state acknowledgment");
+                }
             } finally {
-                session.destroy();
+                runOnCore(thread, reply::close);
             }
+            runOnCore(thread, () -> requireEmpty(storage));
+        } finally {
+            runOnCore(thread, () -> {
+                try {
+                    session.prepareForShutdown();
+                } finally {
+                    session.destroy();
+                }
+            });
         }
     }
 

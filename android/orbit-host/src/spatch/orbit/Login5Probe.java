@@ -107,8 +107,9 @@ final class Login5Probe {
                     byte[] success = probeAuthenticate(thread, scope, credentials);
                     NativeSessionProbe.run(thread, router, scope, loginConfig, success, credentials);
                     runOnCore(thread, () -> requireEmpty(credentials));
-                    return "Orbit OAuth getToken verified the fixture token.\nOrbit opened a native session for "
-                            + MockLogin5Backend.USERNAME + " with an open Esperanto transport. Credential storage is empty.";
+                    return "Orbit OAuth getToken verified the fixture token.\n"
+                            + "Session/writeProductStateToLegacyStorage acknowledged fixture metadata for "
+                            + MockLogin5Backend.USERNAME + ". Credential storage is empty.";
                 } finally {
                     runOnCore(thread, () -> {
                         try {
