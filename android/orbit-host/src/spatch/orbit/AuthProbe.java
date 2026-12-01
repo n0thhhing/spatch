@@ -137,7 +137,29 @@ final class AuthProbe {
 
             if (session == null) return "scope created, session NULL";
             String canonical = onCore(thread, session::getCanonicalUsername);
-            return "SESSION CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ", product state "
+
+            // Stage D (p/y74.java cases 10/11): pubsub over a websocket transport, then the authenticated scope.
+            // The websocket transport never connects yet, so the dealer stays offline; the scope should still build.
+            android.util.Log.i("SpatchOrbit", "session ok (" + canonical + "); creating pubsub");
+            com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub =
+                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new StubTransport(), thread, oauth, scope);
+            com.spotify.connectivity.AuthenticatedScopeConfiguration authConfig = new com.spotify.connectivity.AuthenticatedScopeConfiguration();
+            authConfig.setCachePath(cache.getPath());
+            authConfig.setClientId(config.getClientId());
+            authConfig.setClientVersionLong("9.2.0.2053");
+            authConfig.setDeviceId(deviceId);
+            authConfig.setWebgateLocale(java.util.Locale.getDefault().toLanguageTag());
+            authConfig.setWebgateTimeZone(java.util.TimeZone.getDefault().getID());
+            authConfig.setWebgateUserAgentParameterAppPlatform("Android");
+            authConfig.setWebgateUserAgentParameterAppVersion("9.2.0.2053");
+            authConfig.setWebgateUserAgentParameterOsVersion(String.valueOf(Build.VERSION.SDK_INT));
+            authConfig.setWebgateUserAgentParameterExtraInformation(Build.MODEL);
+            android.util.Log.i("SpatchOrbit", "pubsub " + (pubsub != null) + "; creating authenticated scope");
+            com.spotify.connectivity.NativeAuthenticatedScope authScope = onCore(thread, () -> com.spotify.connectivity.NativeAuthenticatedScope.create(
+                    thread, router, scope, session, pubsub, analytics, authConfig, files));
+            if (authScope == null) return "session created (" + canonical + "), authenticated scope NULL";
+
+            return "AUTH SCOPE CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ", product state "
                     + productState.size() + " keys" + (stateFile.isFile() ? " from file" : " stub") + ")";
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer

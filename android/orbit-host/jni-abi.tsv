@@ -1,5 +1,8 @@
 interface	com/spotify/appstorage/userdirectory/NativeUserDirectoryManager
+	method	getNThis	()J
 class	com/spotify/appstorage/userdirectoryimpl/NativeUserDirectoryManagerImpl
+	implements	com/spotify/appstorage/userdirectory/NativeUserDirectoryManager
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -12,6 +15,8 @@ class	com/spotify/authentication/accounts/AccountsConfiguration
 interface	com/spotify/authentication/accountssetup/NativeAccountsSetup
 	method	getNThis	()J
 class	com/spotify/authentication/accountssetupimpl/NativeAccountsSetupImpl
+	implements	com/spotify/authentication/accountssetup/NativeAccountsSetup
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -44,6 +49,8 @@ class	com/spotify/authentication/oauthsetupimpl/NativeOAuthSetupImpl
 interface	com/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup
 	method	getNThis	()J
 class	com/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetupImpl
+	implements	com/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -103,6 +110,8 @@ class	com/spotify/connectivity/NativeApplicationScope
 interface	com/spotify/connectivity/NativeApplicationScopeAPI
 	method	getNThis	()J
 class	com/spotify/connectivity/NativeAuthenticatedScope
+	implements	com/spotify/connectivity/NativeAuthenticatedScopeAPI
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -181,6 +190,8 @@ class	com/spotify/connectivity/auth/NativeLoginController
 	native	stealNativeSession	()Lcom/spotify/connectivity/auth/NativeSession;
 	native	tryReconnectNow	(Z)V
 class	com/spotify/connectivity/auth/NativeSession
+	implements	com/spotify/connectivity/auth/NativeSessionAPI
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	blockingLogout	()V
@@ -221,6 +232,8 @@ class	com/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManag
 interface	com/spotify/connectivity/pubsubsetup/NativePubSubSetup
 	method	getNThis	()J
 class	com/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl
+	implements	com/spotify/connectivity/pubsubsetup/NativePubSubSetup
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -230,8 +243,11 @@ interface	com/spotify/connectivity/trafficsetup/NativeTrafficSetup
 	method	getNThis	()J
 interface	com/spotify/contentdelivery/mediaprocessing/CreateProcessorResult
 interface	com/spotify/contentdelivery/mediaprocessing/NativeMediaProcessorFactory
+	method	getNThis	()J
 class	com/spotify/contentdelivery/mediaprocessing/ProcessingMode
 class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorFactoryImpl
+	implements	com/spotify/contentdelivery/mediaprocessing/NativeMediaProcessorFactory
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	createProcessor	(ILcom/spotify/contentdelivery/mediaprocessing/ProcessingMode;)Lcom/spotify/contentdelivery/mediaprocessing/CreateProcessorResult;
@@ -245,7 +261,10 @@ class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorImpl
 	native	setContext	([B)Z
 interface	com/spotify/core/core/NativeApplicationScope
 interface	com/spotify/core/corefull/NativeFullAuthenticatedScope
+	method	getNThis	()J
 class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
+	implements	com/spotify/core/corefull/NativeFullAuthenticatedScope
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	audioSinkChainFactory	()Lcom/spotify/boombox/audiosink/NativeAudioSinkChainFactory;
@@ -356,9 +375,6 @@ class	com/spotify/offline/NativeForegroundObserver
 	native	onForeground	(Z)V
 class	com/spotify/offline/NativeForegroundProvider
 class	com/spotify/offline/NativeOfflinePluginRegistry
-class	com/spotify/performance/coldstartupmusicintegration/ColdStartupCppForwarder
-	static-method	logColdStartupMetadata	(Ljava/lang/String;Ljava/lang/String;)V
-	static-method	logCoreTimeKeeperPoint	(Ljava/lang/String;JJLjava/lang/String;)V
 class	com/spotify/performancesdk/observationplatform/impl/SeqlockNative
 	static-native	loadSequenceAcquire	(J)I
 	static-native	storeSequenceRelease	(JI)V
@@ -389,7 +405,10 @@ class	com/spotify/playtelemetry/playbackoopsinstrumentationimpl/PlaybackOopsBrid
 	static-method	onPlaybackInstrumentationEvent	(IIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 interface	com/spotify/prefs/prefs/Prefs
 interface	com/spotify/remoteconfig/NativeRemoteConfig
+	method	getNThis	()J
 class	com/spotify/remoteconfig/NativeRemoteConfigImpl
+	implements	com/spotify/remoteconfig/NativeRemoteConfig
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
