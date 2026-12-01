@@ -21,21 +21,21 @@ class	com/spotify/authentication/credentials/SerializableCredentials
 	field	deviceId	Ljava/lang/String;
 	field	username	Ljava/lang/String;
 	method	<init>	(Ljava/lang/String;[BLjava/lang/String;)V
-class	com/spotify/authentication/credentials/UnencryptedCredentials
-class	com/spotify/authentication/login5/Login5Configuration
 interface	com/spotify/authentication/login5setup/NativeLogin5Setup
 	method	getNThis	()J
 class	com/spotify/authentication/login5setupimpl/NativeLogin5SetupImpl
+	implements	com/spotify/authentication/login5setup/NativeLogin5Setup
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
 	native	getNativeTransport	()Lcom/spotify/esperanto/esperanto/Transport;
 	static-native	create	(Lcom/spotify/authentication/login5/Login5Configuration;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/authentication/login5setupimpl/NativeLogin5SetupImpl;
-class	com/spotify/authentication/oauth/AccessToken
 interface	com/spotify/authentication/oauthsetup/NativeOAuthSetup
 	method	getNThis	()J
-class	com/spotify/authentication/oauthsetupimpl/Login5BackoffConfig
 class	com/spotify/authentication/oauthsetupimpl/NativeOAuthSetupImpl
+	implements	com/spotify/authentication/oauthsetup/NativeOAuthSetup
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V

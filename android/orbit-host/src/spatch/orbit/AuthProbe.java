@@ -89,9 +89,35 @@ final class AuthProbe {
             NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
             NativeTrafficSetupImpl traffic = NativeTrafficSetupImpl.create();
             NativeApplicationScope scope = NativeApplicationScope.create(thread, router, analytics, ctp, cpp, creds, config, transport, traffic, files);
+            if (scope == null) return "connectivity application scope: null";
 
-            return "connectivity application scope created: " + (scope != null)
-                    + "\ndeviceId=" + deviceId + " enableClientToken=" + config.getEnableClientToken();
+            // Stage B: oauth setup + session, using the captured stored credential (pushed to the app's external
+            // files dir as "<username>\n<base64 authBlob>"; never shipped in the APK or committed).
+            File credFile = new File(context.getExternalFilesDir(null), "creds.txt");
+            if (!credFile.isFile()) {
+                return "connectivity application scope created: true (no creds.txt; stopped before session)";
+            }
+            String[] lines = new String(java.nio.file.Files.readAllBytes(credFile.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim().split("\n");
+            String username = lines[0].trim();
+            byte[] authBlob = android.util.Base64.decode(lines[1].trim(), android.util.Base64.DEFAULT);
+            com.spotify.authentication.credentials.UnencryptedCredentials unenc =
+                    new com.spotify.authentication.credentials.UnencryptedCredentials(username, authBlob);
+
+            com.spotify.authentication.login5.Login5Configuration login5Config = new com.spotify.authentication.login5.Login5Configuration();
+            login5Config.setClientId(config.getClientId());
+            login5Config.setDeviceId(deviceId);
+
+            com.spotify.authentication.login5setupimpl.NativeLogin5SetupImpl login5Setup =
+                    com.spotify.authentication.login5setupimpl.NativeLogin5SetupImpl.create(login5Config, thread, scope);
+            com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl oauth =
+                    com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl.create(
+                            login5Config, thread, login5Setup, new com.spotify.authentication.oauth.AccessToken(), unenc, router, scope,
+                            new com.spotify.authentication.oauthsetupimpl.Login5BackoffConfig(), false, false);
+            com.spotify.connectivity.auth.NativeSession session =
+                    com.spotify.connectivity.auth.NativeSession.createNativeSessionWithoutAp(
+                            thread, scope, unenc, oauth, java.util.Collections.emptyMap(), deviceId);
+
+            return "scope + session created: session=" + (session != null) + " user=" + username;
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
