@@ -78,17 +78,21 @@ final class NativeSessionProbe {
             NativePubSubSetupV2Impl pubSub = Objects.requireNonNull(onCore(thread,
                     () -> NativePubSubSetupV2Impl.create(null, thread, oauth, scope)), "Orbit did not create pub/sub");
             try {
+                ProductStateProbe.requireRoutesAbsent(thread, router, "before the authenticated scope opened");
                 NativeAuthenticatedScope authenticated = Objects.requireNonNull(onCore(thread,
                         () -> NativeAuthenticatedScope.create(thread, router, scope, session, pubSub, analytics,
                                 authConfig, files)), "Orbit did not create the authenticated scope");
+                String fixture;
                 try {
                     runOnCore(thread, () -> requireEmpty(storage));
-                    String fixture = ProductStateProbe.verify(thread, router);
+                    fixture = ProductStateProbe.verify(thread, router);
                     runOnCore(thread, () -> requireEmpty(storage));
-                    return fixture;
                 } finally {
                     runOnCore(thread, authenticated::destroy);
                 }
+                ProductStateProbe.requireRoutesAbsent(thread, router, "after the authenticated scope closed");
+                runOnCore(thread, () -> requireEmpty(storage));
+                return fixture;
             } finally {
                 runOnCore(thread, pubSub::destroy);
             }

@@ -27,6 +27,15 @@ final class ProductStateProbe {
 
     private ProductStateProbe() {}
 
+    static void requireRoutesAbsent(NativeTimerManagerThreadImpl thread, NativeRouter router, String phase)
+            throws Exception {
+        try (Exchange read = new Exchange(thread, router, "POST", "GetValues", EMPTY);
+                Exchange stream = new Exchange(thread, router, "SUB", "SubValues", EMPTY)) {
+            read.requireMissingRoute(phase);
+            stream.requireMissingRoute(phase);
+        }
+    }
+
     static String verify(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
         try (Exchange cancelled = new Exchange(thread, router, "SUB", "SubValues", EMPTY);
                 Exchange control = new Exchange(thread, router, "SUB", "SubValues", EMPTY)) {
@@ -98,12 +107,21 @@ final class ProductStateProbe {
         @Override public void onResolved(Response response) { replies.add(response); }
 
         byte[] await() throws Exception {
+            Response response = awaitResponse();
+            if (response.status != 200) throw new IOException(method + " returned Cosmos status " + response.status);
+            return response.body == null ? EMPTY : response.body;
+        }
+
+        void requireMissingRoute(String phase) throws Exception {
+            int status = awaitResponse().status;
+            if (status != 404) throw new IOException(method + " returned Cosmos status " + status + " " + phase);
+        }
+
+        private Response awaitResponse() throws Exception {
             Object result = replies.poll(5, TimeUnit.SECONDS);
             if (result == null) throw new TimeoutException("Orbit did not reply to " + method);
             if (result instanceof Throwable) throw new IOException("Orbit failed " + method, (Throwable) result);
-            Response response = (Response) result;
-            if (response.status != 200) throw new IOException(method + " returned Cosmos status " + response.status);
-            return response.body == null ? EMPTY : response.body;
+            return (Response) result;
         }
 
         void requireNoMoreReplies() {
