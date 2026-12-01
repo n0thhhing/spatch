@@ -50,7 +50,6 @@ final class Login5Probe {
         String clientId = UUID.nameUUIDFromBytes(packageName.getBytes(StandardCharsets.UTF_8))
                 .toString().replace("-", "");
         String deviceId = UUID.randomUUID().toString().replace("-", "");
-        MockLogin5Backend backend = new MockLogin5Backend(clientId, deviceId);
         ApplicationScopeConfiguration config = new ApplicationScopeConfiguration(
                 clientId, deviceId, cachePath, Build.MODEL, packageName);
         AnalyticsDelegate analytics = (name, bytes) -> {
@@ -62,24 +61,22 @@ final class Login5Probe {
             return NativeConnectivityManager.create(router, thread::post, analytics, false);
         });
         try {
-            NativeHttpConnection.installMock(thread::post, backend::respond);
-            runOnCore(thread, () -> {
-                // Orbit must reach the HTTP bridge while the Android app itself stays offline.
-                connectivity.setConnectionType(ConnectionType.WLAN, false);
-                connectivity.setNetworkAllowed(true);
-            });
             NativeTrafficSetupImpl traffic = onCore(thread, NativeTrafficSetupImpl::create);
             try {
                 NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
-                    String result = probeScope(thread, router, files, analytics, config, traffic, credentials,
-                            connectivity, new Login5Configuration(clientId, deviceId),
-                            new AuthenticatedScopeConfiguration(clientId, deviceId, cachePath));
+                    Login5Configuration loginConfig = new Login5Configuration(clientId, deviceId);
+                    AuthenticatedScopeConfiguration authConfig = new AuthenticatedScopeConfiguration(
+                            clientId, deviceId, cachePath);
+                    String first = probeAccount(MockLogin5Backend.Account.FIRST, thread, router, files, analytics,
+                            config, traffic, credentials, connectivity, loginConfig, authConfig);
                     runOnCore(thread, () -> requireEmpty(credentials));
-                    if (backend.requests() != 3) {
-                        throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
-                    }
-                    return result;
+                    String second = probeAccount(MockLogin5Backend.Account.SECOND, thread, router, files, analytics,
+                            config, traffic, credentials, connectivity, loginConfig, authConfig);
+                    runOnCore(thread, () -> requireEmpty(credentials));
+                    return first + "\n" + second + "\n"
+                            + "Both mock accounts verified separate Login5, OAuth and ProductState sessions. "
+                            + "SubValues cancelled cleanly, routes closed and credential storage is empty.";
                 } finally {
                     runOnCore(thread, credentials::destroy);
                 }
@@ -87,17 +84,13 @@ final class Login5Probe {
                 runOnCore(thread, traffic::destroy);
             }
         } finally {
-            try {
-                runOnCore(thread, connectivity::destroy);
-            } finally {
-                NativeHttpConnection.clearMock();
-            }
+            runOnCore(thread, connectivity::destroy);
         }
     }
 
-    private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeFileIO files,
-            AnalyticsDelegate analytics, ApplicationScopeConfiguration config, NativeTrafficSetupImpl traffic,
-            NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
+    private static String probeScope(MockLogin5Backend.Account account, NativeTimerManagerThreadImpl thread,
+            NativeRouter router, NativeFileIO files, AnalyticsDelegate analytics, ApplicationScopeConfiguration config,
+            NativeTrafficSetupImpl traffic, NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
             Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig) throws Exception {
         NativeConnectionTypeProvider connectionType = onCore(thread, () -> DefaultConnectionTypeProvider.create(connectivity));
         try {
@@ -106,18 +99,17 @@ final class Login5Probe {
                 NativeApplicationScope scope = onCore(thread, () -> NativeApplicationScope.create(thread, router, analytics,
                         connectionType, policy, credentials, config, null, traffic, files));
                 try {
-                    byte[] success = probeAuthenticate(thread, scope, credentials);
-                    runOnCore(thread, () -> {
-                        connectivity.setNetworkAllowed(false);
-                        connectivity.setConnectionType(ConnectionType.NONE, false);
-                    });
-                    String productState = NativeSessionProbe.run(thread, router, scope, loginConfig, success,
-                            credentials, authConfig, analytics, files);
-                    runOnCore(thread, () -> requireEmpty(credentials));
-                    return "Orbit OAuth getToken verified the fixture token.\n"
-                            + "Successive sessions for " + MockLogin5Backend.USERNAME + " emitted " + productState + ".\n"
-                            + "SubValues cancelled cleanly in both sessions. GetValues confirmed each restored fixture.\n"
-                            + "GetValues and SubValues returned 404 outside the authenticated scope. Credential storage is empty.";
+                    byte[] success;
+                    try {
+                        success = probeAuthenticate(thread, scope, credentials, account);
+                    } finally {
+                        runOnCore(thread, () -> {
+                            connectivity.setNetworkAllowed(false);
+                            connectivity.setConnectionType(ConnectionType.NONE, false);
+                        });
+                    }
+                    return NativeSessionProbe.run(thread, router, scope, loginConfig, success,
+                            credentials, authConfig, analytics, files, account);
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -135,8 +127,31 @@ final class Login5Probe {
         }
     }
 
+    private static String probeAccount(MockLogin5Backend.Account account, NativeTimerManagerThreadImpl thread,
+            NativeRouter router, NativeFileIO files, AnalyticsDelegate analytics, ApplicationScopeConfiguration config,
+            NativeTrafficSetupImpl traffic, NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
+            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig) throws Exception {
+        MockLogin5Backend backend = new MockLogin5Backend(account, loginConfig.clientId, loginConfig.deviceId);
+        NativeHttpConnection.installMock(thread::post, backend::respond);
+        try {
+            runOnCore(thread, () -> {
+                // Orbit must reach the HTTP bridge while the Android app itself stays offline.
+                connectivity.setConnectionType(ConnectionType.WLAN, false);
+                connectivity.setNetworkAllowed(true);
+            });
+            String productState = probeScope(account, thread, router, files, analytics, config, traffic, credentials,
+                    connectivity, loginConfig, authConfig);
+            if (backend.requests() != 3) {
+                throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
+            }
+            return "Successive sessions for " + account.username + " emitted " + productState + ".";
+        } finally {
+            NativeHttpConnection.clearMock();
+        }
+    }
+
     private static byte[] probeAuthenticate(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
-            NativeCredentialsStorage credentials) throws Exception {
+            NativeCredentialsStorage credentials, MockLogin5Backend.Account account) throws Exception {
         ProbeReplies exchange = new ProbeReplies();
         byte[] success;
         try {
@@ -147,22 +162,22 @@ final class Login5Probe {
                     throw new IllegalStateException("Orbit did not provide a native Login5 transport");
                 }
                 NativeTransport nativeLogin = (NativeTransport) login;
-                nativeLogin.subscribe(exchange, SERVICE, METHOD, emailRequest());
+                nativeLogin.subscribe(exchange, SERVICE, METHOD, emailRequest(account.email));
                 return nativeLogin;
             });
             byte[] challenge = ProbeProto.onlyMessage(exchange.await(), 3);
-            verifyChallenge(challenge);
+            verifyChallenge(challenge, account.email);
             byte[] challengeContext = ProbeProto.bytes(challenge, 1);
             runOnCore(thread, () -> requireEmpty(credentials));
             submitCode(thread, transport, challengeContext, MockLogin5Backend.WRONG_CODE);
             byte[] retry = ProbeProto.onlyMessage(exchange.awaitFollowup(), 3);
-            verifyChallenge(retry);
+            verifyChallenge(retry, account.email);
             if (ProbeProto.number(ProbeProto.bytes(retry, 2), 6) != 1) {
                 throw new IllegalStateException("Orbit did not advance the email-code retry count");
             }
             runOnCore(thread, () -> requireEmpty(credentials));
-            submitCode(thread, transport, ProbeProto.bytes(retry, 1), MockLogin5Backend.ACCEPTED_CODE);
-            success = verifySuccess(exchange.awaitCompletion());
+            submitCode(thread, transport, ProbeProto.bytes(retry, 1), account.acceptedCode);
+            success = verifySuccess(exchange.awaitCompletion(), account);
         } finally {
             runOnCore(thread, exchange::close);
         }
@@ -170,12 +185,12 @@ final class Login5Probe {
         return success;
     }
 
-    private static void verifyChallenge(byte[] challenge) throws IOException {
+    private static void verifyChallenge(byte[] challenge, String email) throws IOException {
         byte[] challengeContext = ProbeProto.bytes(challenge, 1);
         byte[] code = ProbeProto.bytes(challenge, 2);
         if (ProbeProto.bytes(challengeContext, 1).length == 0 || ProbeProto.number(code, 1) != 2
                 || ProbeProto.number(code, 2) != MockLogin5Backend.CODE_LENGTH
-                || !MockLogin5Backend.EMAIL.equals(new String(ProbeProto.bytes(code, 7), StandardCharsets.UTF_8))) {
+                || !email.equals(new String(ProbeProto.bytes(code, 7), StandardCharsets.UTF_8))) {
             throw new IllegalStateException("Orbit returned an unexpected email-code challenge");
         }
     }
@@ -194,19 +209,19 @@ final class Login5Probe {
         }
     }
 
-    private static byte[] verifySuccess(byte[] reply) throws IOException {
+    private static byte[] verifySuccess(byte[] reply, MockLogin5Backend.Account account) throws IOException {
         byte[] success = ProbeProto.onlyMessage(reply, 1);
         byte[] accessToken = ProbeProto.bytes(ProbeProto.bytes(success, 2), 1);
-        if (!Arrays.equals(ProbeProto.bytes(success, 1), MockLogin5Backend.USERNAME.getBytes(StandardCharsets.UTF_8))
-                || !Arrays.equals(accessToken, MockLogin5Backend.ACCESS_TOKEN.getBytes(StandardCharsets.UTF_8))) {
+        if (!Arrays.equals(ProbeProto.bytes(success, 1), account.username.getBytes(StandardCharsets.UTF_8))
+                || !Arrays.equals(accessToken, account.accessToken.getBytes(StandardCharsets.UTF_8))) {
             throw new IllegalStateException("Orbit returned success with an unexpected fixture identity");
         }
         return success;
     }
 
-    private static byte[] emailRequest() {
+    private static byte[] emailRequest(String address) {
         ByteArrayOutputStream email = new ByteArrayOutputStream();
-        ProbeProto.bytes(email, 1, MockLogin5Backend.EMAIL.getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(email, 1, address.getBytes(StandardCharsets.UTF_8));
 
         ByteArrayOutputStream credentials = new ByteArrayOutputStream();
         ProbeProto.bytes(credentials, 13, email.toByteArray());

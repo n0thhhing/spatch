@@ -31,7 +31,8 @@ final class NativeSessionProbe {
 
     static String run(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeApplicationScope scope,
             Login5Configuration config, byte[] result, NativeCredentialsStorage storage,
-            AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics, NativeFileIO files) throws Exception {
+            AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics, NativeFileIO files,
+            MockLogin5Backend.Account account) throws Exception {
         byte[] nativeToken = ProbeProto.bytes(result, 2);
         String username = new String(ProbeProto.bytes(result, 1), StandardCharsets.UTF_8);
         byte[] tokenBytes = ProbeProto.bytes(nativeToken, 1);
@@ -50,10 +51,10 @@ final class NativeSessionProbe {
             try {
                 verifyToken(thread, oauth, tokenBytes);
                 String first = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
-                        authConfig, analytics, files, "orbit-fixture");
+                        authConfig, analytics, files, account.username, account.hostValue);
                 runOnCore(thread, () -> requireEmpty(storage));
                 String reopened = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
-                        authConfig, analytics, files, "orbit-fixture-reopened");
+                        authConfig, analytics, files, account.username, account.hostValue + "-reopened");
                 return first + " and " + reopened;
             } finally {
                 runOnCore(thread, oauth::destroy);
@@ -66,14 +67,14 @@ final class NativeSessionProbe {
     private static String verifySession(NativeTimerManagerThreadImpl thread, NativeRouter router,
             NativeApplicationScope scope, UnencryptedCredentials credentials, NativeOAuthSetupImpl oauth, String deviceId,
             NativeCredentialsStorage storage, AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics,
-            NativeFileIO files, String hostValue) throws Exception {
+            NativeFileIO files, String username, String hostValue) throws Exception {
         // Orbit returns null when the product attributes map is empty.
         NativeSession session = Objects.requireNonNull(onCore(thread, () -> NativeSession.createNativeSessionWithoutAp(
                 thread, scope, credentials, oauth, Collections.singletonMap(ProductStateProbe.HOST_KEY, hostValue),
                 deviceId)), "Orbit did not create the fixture session");
         try {
             runOnCore(thread, () -> {
-                if (!MockLogin5Backend.USERNAME.equals(session.getCanonicalUsername())) {
+                if (!username.equals(session.getCanonicalUsername())) {
                     throw new IllegalStateException("Orbit session returned an unexpected fixture user");
                 }
                 requireEmpty(storage);
