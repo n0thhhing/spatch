@@ -64,9 +64,13 @@ final class LyricsView {
         ui.bgRound(box, 26, () -> (ui.ink & 0x00ffffff) | 0x16000000);
         ui.tappable(box, "Open lyrics", () -> ui.playerScreen.openLyrics());
         LinearLayout.LayoutParams lineParams = ui.lp(-1, 0); // collapsed until the song's lyrics are about to start
-        // No margins while collapsed: a song without lyrics must not move anything (lyricBlock grows them with the height).
+        // The space above and below the card belongs to a holder around it, so it is part of the height the player
+        // lays out. Collapsed, the holder is zero high: a song without lyrics must not move anything.
+        FrameLayout holder = new FrameLayout(ui.activity);
+        holder.setPadding(0, ui.dp(14), 0, ui.dp(18));
+        holder.addView(box, new FrameLayout.LayoutParams(-1, -2));
         box.setAlpha(0f);
-        col.addView(box, lineParams);
+        col.addView(holder, lineParams);
         lyricShown = false;
         lyricsUri = "";
         lyricKey = "";
@@ -80,15 +84,14 @@ final class LyricsView {
 
     /** Opens or closes the player's lyric block: the cover area gives up its height smoothly and takes it back after. */
     private void lyricBlock(LinearLayout box, boolean open) {
+        View holder = (View) box.getParent();
         box.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, ui.getWidth() - ui.dp(36)), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
-        int full = box.getMeasuredHeight();
-        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) box.getLayoutParams();
+        int full = box.getMeasuredHeight() + holder.getPaddingTop() + holder.getPaddingBottom();
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) holder.getLayoutParams();
         int from = params.height < 0 ? full : params.height, to = open ? full : 0;
         if (!ui.motion()) {
             params.height = open ? -2 : 0;
-            params.topMargin = open ? ui.dp(10) : 0;
-            params.bottomMargin = open ? ui.dp(14) : 0;
-            box.setLayoutParams(params);
+            holder.setLayoutParams(params);
             box.setAlpha(open ? 1f : 0f);
             return;
         }
@@ -97,17 +100,12 @@ final class LyricsView {
         grow.setInterpolator(new android.view.animation.PathInterpolator(.2f, 0f, 0f, 1f));
         grow.addUpdateListener(a -> {
             params.height = (int) a.getAnimatedValue();
-            float shown = full == 0 ? 0 : Math.min(1f, params.height / (float) full);
-            params.topMargin = Math.round(ui.dp(10) * shown);
-            params.bottomMargin = Math.round(ui.dp(14) * shown);
-            box.setLayoutParams(params);
+            holder.setLayoutParams(params);
         });
         grow.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator done) {
-                params.topMargin = open ? ui.dp(10) : 0;
-                params.bottomMargin = open ? ui.dp(14) : 0;
                 if (open) params.height = -2;
-                box.setLayoutParams(params);
+                holder.setLayoutParams(params);
             }
         });
         grow.start();
