@@ -79,21 +79,23 @@ final class AuthProbe {
             info.setCachePath(cache.getPath());
             runOnCore(thread, () -> com.spotify.connectivity.ConnectivitySdk.setMobileDeviceInfo(info));
 
-            NativeApplicationScope scope = onCore(thread, () -> {
-                NativeConnectivityManager mgr = NativeConnectivityManager.create(router, scheduler, analytics, true);
-                NativeCredentialsStorage creds = PrefsCredentialsStorage.create(prefs, deviceId);
-                NativeConnectionTypeProvider ctp = DefaultConnectionTypeProvider.create(mgr);
-                NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
-                NativeTrafficSetupImpl traffic = NativeTrafficSetupImpl.create();
-                return NativeApplicationScope.create(thread, router, analytics, ctp, cpp, creds, config, transport, traffic, files);
-            });
+            // Build the scope OFF the timer thread (on this probe thread). The connectivity subsystem posts to
+            // the timer thread and joins it during creation; running the build on the timer thread itself makes
+            // that a self-join deadlock. Spotify builds the scope via runBlocking on the cosmos thread with the
+            // timer thread free — this mirrors that.
+            NativeConnectivityManager mgr = NativeConnectivityManager.create(router, scheduler, analytics, true);
+            NativeCredentialsStorage creds = PrefsCredentialsStorage.create(prefs, deviceId);
+            NativeConnectionTypeProvider ctp = DefaultConnectionTypeProvider.create(mgr);
+            NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
+            NativeTrafficSetupImpl traffic = NativeTrafficSetupImpl.create();
+            NativeApplicationScope scope = NativeApplicationScope.create(thread, router, analytics, ctp, cpp, creds, config, transport, traffic, files);
 
             return "connectivity application scope created: " + (scope != null)
                     + "\ndeviceId=" + deviceId + " enableClientToken=" + config.getEnableClientToken();
         } finally {
-            runOnCore(thread, () -> {
-                try { thread.stop(); } catch (Throwable ignored) {}
-            });
+            // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
+            // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
+            try { thread.stop(); } catch (Throwable ignored) {}
             thread.destroy();
         }
     }

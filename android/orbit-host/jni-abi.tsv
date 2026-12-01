@@ -88,6 +88,8 @@ interface	com/spotify/connectivity/ConnectivityPolicyProvider$Observer
 class	com/spotify/connectivity/ConnectivitySdk
 	static-native	setMobileDeviceInfo	(Lcom/spotify/connectivity/MobileDeviceInfo;)V
 class	com/spotify/connectivity/NativeApplicationScope
+	implements	com/spotify/connectivity/NativeApplicationScopeAPI
+	method	getNThis	()J
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -116,6 +118,7 @@ class	com/spotify/connectivity/NativeConnectionTypeProvider
 	native	getConnectionType	()Lcom/spotify/connectivity/ConnectionType;
 	native	removeObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
 class	com/spotify/connectivity/NativeConnectionTypeProviderObserver
+	implements	com/spotify/connectivity/ConnectionTypeProvider$Observer
 	field	nThis	J
 	method	<init>	()V
 	native	connectionTypeChanged	(Lcom/spotify/connectivity/ConnectionType;Lcom/spotify/connectivity/ConnectionType;)V
@@ -129,6 +132,7 @@ class	com/spotify/connectivity/NativeConnectivityPolicyProvider
 	native	getConnectivityPolicy	()Lcom/spotify/connectivity/ConnectivityPolicy;
 	native	removeObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
 class	com/spotify/connectivity/NativeConnectivityPolicyProviderObserver
+	implements	com/spotify/connectivity/ConnectivityPolicyProvider$Observer
 	field	nThis	J
 	method	<init>	()V
 	native	connectivityPolicyChanged	(Lcom/spotify/connectivity/ConnectivityPolicy;Lcom/spotify/connectivity/ConnectivityPolicy;)V

@@ -28,6 +28,10 @@ def member(kind, name, descriptor, class_kind, class_name):
         # Orbit instantiates these native-handle wrappers via JNI NewObject, so the constructor must be a
         # real (empty) body, not a throwing stub. The native side fills nThis.
         return f"    public {class_name}({args}) {{}}"
+    elif kind == "method" and name == "getNThis" and descriptor == "()J" and class_kind == "class":
+        # The *API interfaces expose the native handle through getNThis(); the core calls it to recover the
+        # scope/session pointer. On the concrete native-handle class, return the nThis field it carries.
+        return "    public long getNThis() {\n        return nThis;\n    }"
     else:
         modifiers = {
             "method": "", "static-method": "static ", "native": "native ",
