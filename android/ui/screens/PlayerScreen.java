@@ -213,8 +213,11 @@ final class PlayerScreen {
             // choice, neither does and the player uses the whole width), and the status bar this screen hides takes no
             // room.
             int side = ui.pref("player_full_width", false) ? 0 : Math.max(inset.left, inset.right);
-            playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + inset.bottom);
-            playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + inset.bottom);
+            // Height is scarce sideways, and the gesture handle sits in the middle, clear of the controls: keep only a
+            // little of the bottom inset so the cover and the lyrics get the rest.
+            int below = Math.max(ui.dp(6), inset.bottom - ui.dp(24));
+            playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), below);
+            playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, below);
         } else {
             playerCol.setPadding(ui.dp(18) + inset.left, ui.dp(10) + Math.max(inset.top, ui.dp(28)), ui.dp(18) + inset.right, ui.dp(2) + inset.bottom);
         }
@@ -390,7 +393,7 @@ final class PlayerScreen {
         col.addView(titleRow, ui.fill(-2));
 
         ui.wave = ui.controls.new Wave();
-        LinearLayout.LayoutParams wp = ui.fill(ui.dp(land ? 40 : 62));
+        LinearLayout.LayoutParams wp = ui.fill(ui.dp(land ? 44 : 62));
         wp.topMargin = ui.dp(land ? 2 : 6);
         wp.leftMargin = -ui.dp(10);
         wp.rightMargin = -ui.dp(10);

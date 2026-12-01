@@ -871,7 +871,10 @@ final class Controls {
         @Override protected void onDraw(Canvas c) {
             long el = ui.playhead();
             float f = ui.shownProgress();
-            float x0 = ui.dp(16), x1 = getWidth() - ui.dp(16), y = ui.dp(26), tip = x0 + (x1 - x0) * f;
+            // The short bar used sideways draws higher up, so the times stay inside it instead of over the controls.
+            boolean compact = getHeight() < ui.dp(50);
+            float x0 = ui.dp(16), x1 = getWidth() - ui.dp(16), y = ui.dp(compact ? 22 : 26), tip = x0 + (x1 - x0) * f;
+            float times = ui.dp(compact ? 40 : 55);
             // Scrubbing thickens the line; it eases back when you let go.
             float wantGrow = preview >= 0 ? 1f : 0f;
             grow = !ui.motion() ? wantGrow : grow + (wantGrow - grow) * .25f;
@@ -929,11 +932,11 @@ final class Controls {
             paint.setTextAlign(Paint.Align.LEFT);
             paint.setColor(preview >= 0 ? ui.accent : ui.inkDim);
             paint.setFakeBoldText(preview >= 0);
-            c.drawText(SpatchUi.time(shownTime), x0, ui.dp(55), paint);
+            c.drawText(SpatchUi.time(shownTime), x0, times, paint);
             paint.setFakeBoldText(false);
             paint.setColor(ui.inkDim);
             paint.setTextAlign(Paint.Align.RIGHT);
-            c.drawText(ui.duration > 0 ? "−" + SpatchUi.time(Math.max(0, ui.duration - shownTime)) : "—", x1, ui.dp(55), paint);
+            c.drawText(ui.duration > 0 ? "−" + SpatchUi.time(Math.max(0, ui.duration - shownTime)) : "—", x1, times, paint);
             boolean settling = Math.abs(target - amp) > .05f || Math.abs(wantGrow - grow) > .01f;
             if ((ui.playing || settling) && isShown() && getWindowVisibility() == VISIBLE && isAttachedToWindow()) { if (ui.motion()) postInvalidateOnAnimation(); else postInvalidateDelayed(500); }
         }
