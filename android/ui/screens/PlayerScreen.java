@@ -369,13 +369,15 @@ final class PlayerScreen {
         LinearLayout.LayoutParams byp = ui.fill(-2);
         byp.topMargin = ui.dp(4);
         words.addView(byline, byp);
-        // What Spotify says is playing. Upright it sits between the two times under the seek bar, which is otherwise
-        // empty, so it costs the cover and the lyric card no height.
+        // What Spotify says is playing. The line always keeps its space, so the layout never shifts when it arrives.
         ui.pQuality = ui.text("", 12, () -> ui.accent, true);
         ui.pQuality.setLetterSpacing(.04f);
         ui.pQuality.setSingleLine(true);
         ui.pQuality.setText(" ");
         ui.pQuality.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams qp = ui.lp(-2, -2);
+        qp.topMargin = ui.dp(6);
+        if (!land && ui.pref("player_quality", true)) words.addView(ui.pQuality, qp);
         titleRow.addView(words, ui.weight());
         ui.pLike = ui.new Icon("heart-outline", ui.ink);
         ui.colored(ui.pLike, () -> {
@@ -392,14 +394,7 @@ final class PlayerScreen {
         wp.topMargin = ui.dp(land ? 2 : 6);
         wp.leftMargin = -ui.dp(10);
         wp.rightMargin = -ui.dp(10);
-        FrameLayout seek = new FrameLayout(ui.activity);
-        seek.addView(ui.wave, new FrameLayout.LayoutParams(-1, -1));
-        if (!land && ui.pref("player_quality", true)) {
-            FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            qp.topMargin = ui.dp(43);
-            seek.addView(ui.pQuality, qp);
-        }
-        col.addView(seek, wp);
+        col.addView(ui.wave, wp);
         LinearLayout controls = ui.row();
         controls.setGravity(Gravity.CENTER);
         controls.setClipChildren(false);
@@ -437,7 +432,7 @@ final class PlayerScreen {
         List<View> hide = new ArrayList<>();
         if (ui.pref("idle_hide_top", true)) hide.add(top);
         if (ui.pref("idle_hide_title", false)) hide.add(titleRow);
-        if (ui.pref("idle_hide_wave", false)) hide.add(seek);
+        if (ui.pref("idle_hide_wave", false)) hide.add(ui.wave);
         if (ui.pref("idle_hide_controls", true)) hide.add(controls);
         if (!land && ui.pref("player_next", true) && ui.pref("idle_hide_next", true)) hide.add(ui.nextPill);
         idleViews = hide.toArray(new View[0]);
