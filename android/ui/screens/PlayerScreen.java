@@ -123,6 +123,7 @@ final class PlayerScreen {
 
     void closePlayer() {
         if (!ui.playerOpen) return;
+        DevLog.measured(ui.disc);
         ui.stopHeldSeek();
         if (ui.wave != null && ui.wave.preview >= 0) {
             float from = ui.shownProgress();

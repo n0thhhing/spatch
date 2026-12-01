@@ -258,6 +258,7 @@ public final class SpatchUi extends FrameLayout {
         }
         // Last launch's account shows at once; the real lookup (which needs the library) replaces it.
         profileScreen.loadSaved();
+        DevLog.start(activity, prefs);
         Audio.initialize(activity.getApplicationContext(), prefs);
         java.io.File covers = new java.io.File(activity.getCacheDir(), "covers");
         covers.mkdirs();
@@ -1098,6 +1099,7 @@ public final class SpatchUi extends FrameLayout {
         float from = shownProgress(), previousFraction = playbackFraction();
         revision = Long.parseLong(s[0]);
         boolean changed = !uri.equals(s[1]);
+        if (changed) DevLog.note("track", s[2] + " · " + s[1]);
         if (changed) {
             stopHeldSeek();
             if (wave != null) wave.cancelScrub();
@@ -1127,6 +1129,7 @@ public final class SpatchUi extends FrameLayout {
                 });
             }
         }
+        if (playing != Boolean.parseBoolean(s[6])) DevLog.note("playback", (playing ? "paused at " : "playing from ") + s[9] + " ms");
         playing = Boolean.parseBoolean(s[6]);
         if (backdrop != null) backdrop.drifting(playing && playerScreen.lyricsPanel == null);
         playerScreen.setLyricsDrifting(playing);
@@ -1171,6 +1174,7 @@ public final class SpatchUi extends FrameLayout {
             b.animate().alpha(allowed ? 1f : .35f).setDuration(200).start();
         }
         if (buffering != wasBuffering) {
+            DevLog.note("playback", (buffering ? "buffering at " : "buffered at ") + position + " ms");
             for (PlayButton b : playButtons) b.invalidate();
             if (playlistScreen.listFab != null) playlistScreen.listFab.invalidate();
         }

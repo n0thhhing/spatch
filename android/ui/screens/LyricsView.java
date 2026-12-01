@@ -84,6 +84,7 @@ final class LyricsView {
 
     /** Opens or closes the player's lyric block: the cover area gives up its height smoothly and takes it back after. */
     private void lyricBlock(LinearLayout box, boolean open) {
+        DevLog.note("lyrics", open ? "card opening" : "card closing");
         View holder = (View) box.getParent();
         box.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, ui.getWidth() - ui.dp(36)), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
         int full = box.getMeasuredHeight() + holder.getPaddingTop() + holder.getPaddingBottom();

@@ -42,17 +42,20 @@ public final class Audio {
     /** Hooks: AudioEffectsListener's session opened, closed, paused or resumed. */
     public static synchronized void created(int id) {
         if (id > 0) {
+            DevLog.note("session", "opened " + id);
             SESSIONS.add(id);
             session = id;
             refreshEqualizer();
         }
     }
     public static synchronized void destroyed(int id) {
+        DevLog.note("session", "closed " + id);
         SESSIONS.remove(id);
         if (session == id) { session = 0; for (int left : SESSIONS) session = left; }
         refreshEqualizer();
     }
     public static synchronized void paused(boolean paused, int id) {
+        DevLog.note("session", (paused ? "paused " : "resumed ") + id);
         if (!paused && SESSIONS.contains(id)) {
             session = id;
             refreshEqualizer();
@@ -220,6 +223,8 @@ public final class Audio {
             }
         }
 
+        if (!eqError.isEmpty()) DevLog.note("equalizer", eqError);
+        DevLog.note("equalizer", "applied to " + effects.size() + " of " + targetSessions.size() + " sessions");
         SessionChain current = effects.get(active);
         if (current == null && !effects.isEmpty()) current = effects.values().iterator().next();
         if (current == null) {
@@ -1031,6 +1036,11 @@ public final class Audio {
     /** On when the bars read Spotify's audio directly (the native Oboe tap) instead of an Android Visualizer, which needs the microphone permission. */
     static volatile boolean directOn;
 
+    /** The capture's state for the developer report. */
+    static synchronized String describe() {
+        return "Read audio directly " + directOn + " · sessions " + SESSIONS + " (using " + session + ")";
+    }
+
     static void setDirect(boolean on) {
         directOn = on;
         try { nativeSetDirect(on); } catch (UnsatisfiedLinkError ignored) {}
@@ -1053,6 +1063,7 @@ public final class Audio {
         if (!text.equals(status)) {
             status = text;
             android.util.Log.i("SpatchAudio", text);
+            DevLog.note("visualizer", text);
         }
     }
 

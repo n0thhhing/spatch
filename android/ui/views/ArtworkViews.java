@@ -871,6 +871,7 @@ final class ArtworkViews {
                     morphTo = next;
                     morph = animate && morphAt != 0 ? 0f : 1f;
                     morphAt = now;
+                    DevLog.note("shape", next + " at " + SpatchUi.time(ui.playhead()));
                 }
                 if (morph < 1f) morph = Math.min(1f, morph + dt / .45f);
                 // Bass gives the turning shape a push on top of the artwork's own spin.

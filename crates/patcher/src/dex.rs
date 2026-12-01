@@ -278,7 +278,8 @@ fn compile_helper(
         if let Some(parent) = p.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(p, src)?;
+        // The developer report names the commit these helpers were built from.
+        fs::write(p, src.replace("@SPATCH_PATCHES@", option_env!("GITHUB_SHA").unwrap_or_default()))?;
         javac_helpers.push(p.as_os_str());
     }
     tools.run(&javac, &javac_helpers)?;

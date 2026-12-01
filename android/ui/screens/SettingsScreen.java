@@ -207,19 +207,23 @@ final class SettingsScreen {
         }
         case 5: {
             LinearLayout developer = ui.controls.card(page, "Developer");
-            ui.controls.settingsAction(developer, "Playback diagnostics", "Connection, playback and audio effects", () -> {
-                String report = "Build " + SpatchUi.nativeBuild() + "\nAndroid " + android.os.Build.VERSION.SDK_INT
-                    + "\nPlaying " + ui.playing + " · buffering " + ui.buffering
-                    + "\nPosition " + ui.position + " ms · duration " + ui.duration + " ms"
-                    + "\nLibrary loaded " + ui.libraryReady + " · upcoming " + ui.upcoming.size()
-                    + "\nEqualizer " + Audio.eqStatus + "\nEQ detail " + Audio.eqError + "\nVisualizer " + Audio.status
-                    + "\nSearch " + (ui.searchScreen.catalogError.isEmpty() ? "No error" : ui.searchScreen.catalogError)
-                    + "\n" + CoreBridge.diagnostics();
-                ui.sheet("Diagnostics", report, new String[]{"Copy diagnostics", "Close"}, choice -> {
-                    if (choice == 0) {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                        if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spatch diagnostics", report));
+            ui.controls.settingsAction(developer, "Share full report", "Playback, audio, outputs, settings, player layout, recent events and logs, as text", () -> fullReport(true));
+            ui.controls.settingsAction(developer, "Copy full report", "The same report, to paste anywhere", () -> fullReport(false));
+            ui.controls.settingsAction(developer, "Recent events", "Tracks, buffering, outputs, audio capture, shapes and the lyric card", () ->
+                ui.sheet("Recent events", DevLog.recent(14).trim(), new String[]{"Close"}, choice -> {}));
+            String crash = DevLog.lastCrash(ui.prefs);
+            if (!crash.isEmpty()) ui.controls.settingsAction(developer, "Last crash", crash.substring(0, Math.max(0, crash.indexOf('\n'))), () ->
+                ui.sheet("Last crash", firstLines(crash, 12), new String[]{"Copy", "Forget it", "Close"}, choice -> {
+                    if (choice == 0) copy("Spatch crash", crash, "Crash copied");
+                    else if (choice == 1) {
+                        DevLog.forgetCrash(ui.prefs);
+                        ui.toast("Crash forgotten");
                     }
+                }));
+            ui.controls.settingsAction(developer, "Playback diagnostics", "Connection, playback and audio effects", () -> {
+                String report = state();
+                ui.sheet("Diagnostics", report, new String[]{"Copy diagnostics", "Close"}, choice -> {
+                    if (choice == 0) copy("Spatch diagnostics", report, "Diagnostics copied");
                 });
             });
             ui.controls.settingsAction(developer, "Automation & intents", "View and copy broadcast intents for Tasker, MacroDroid and shortcuts", () -> {
@@ -810,6 +814,52 @@ final class SettingsScreen {
     LinearLayout card(LinearLayout page, String title) { return ui.controls.card(page, title); }
 
     void settingsAction(LinearLayout box, String title, String detail, Runnable action) { ui.controls.settingsAction(box, title, detail, action); }
+
+    /** What the app is doing right now, for the developer reports. */
+    private String state() {
+        return "Build " + SpatchUi.nativeBuild() + " · patches " + DevLog.patches() + "\nAndroid " + android.os.Build.VERSION.SDK_INT
+            + "\nPlaying " + ui.playing + " · buffering " + ui.buffering
+            + "\nPosition " + ui.position + " ms · duration " + ui.duration + " ms"
+            + "\nLibrary loaded " + ui.libraryReady + " · upcoming " + ui.upcoming.size()
+            + "\nEqualizer " + Audio.eqStatus + "\nEQ detail " + Audio.eqError + "\nVisualizer " + Audio.status
+            + "\n" + Audio.describe()
+            + "\nSearch " + (ui.searchScreen.catalogError.isEmpty() ? "No error" : ui.searchScreen.catalogError)
+            + "\n" + CoreBridge.diagnostics();
+    }
+
+    private void fullReport(boolean share) {
+        String now = state() + "\n" + ui.profileScreen.connectionReport().replaceAll("(?m)^Username:.*\n", "");
+        Context app = ui.activity.getApplicationContext();
+        // Reading the system log takes a moment.
+        new Thread(() -> {
+            String report = DevLog.report(app, ui.prefs, now);
+            ui.post(() -> {
+                if (!share) {
+                    copy("Spatch report", report, "Report copied");
+                    return;
+                }
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, report);
+                try {
+                    ui.activity.startActivity(android.content.Intent.createChooser(send, "Share report"));
+                } catch (RuntimeException failed) {
+                    copy("Spatch report", report, "Couldn’t share, so the report is copied");
+                }
+            });
+        }, "SpatchReport").start();
+    }
+
+    private void copy(String label, String text, String done) {
+        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ui.activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) return;
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+        ui.toast(done);
+    }
+
+    private static String firstLines(String text, int most) {
+        String[] lines = text.split("\n", most + 1);
+        return lines.length <= most ? text : String.join("\n", java.util.Arrays.copyOf(lines, most)) + "\n…";
+    }
 
     private void editRemotePref(String heading, String note, String current, String placeholder, java.util.function.Consumer<String> onSave) {
         android.widget.EditText field = ui.createField(placeholder.isEmpty() ? "Enter value" : placeholder, current, false);
