@@ -115,8 +115,8 @@ final class Login5Probe {
                             credentials, authConfig, analytics, files);
                     runOnCore(thread, () -> requireEmpty(credentials));
                     return "Orbit OAuth getToken verified the fixture token.\n"
-                            + "ProductState/GetValues read " + productState + " for " + MockLogin5Backend.USERNAME
-                            + ". Credential storage is empty.";
+                            + "ProductState/SubValues emitted " + productState + " for " + MockLogin5Backend.USERNAME
+                            + " and cancelled cleanly. GetValues confirmed the restored fixture. Credential storage is empty.";
                 } finally {
                     runOnCore(thread, () -> {
                         try {

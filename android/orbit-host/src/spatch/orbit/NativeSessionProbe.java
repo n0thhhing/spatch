@@ -18,25 +18,15 @@ import com.spotify.connectivity.NativeAuthenticatedScope;
 import com.spotify.connectivity.auth.NativeCredentialsStorage;
 import com.spotify.connectivity.auth.NativeSession;
 import com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl;
-import com.spotify.cosmos.cosmos.Request;
-import com.spotify.cosmos.cosmos.Response;
-import com.spotify.cosmos.cosmos.ResolveCallback;
-import com.spotify.cosmos.cosmosimpl.NativeLifetime;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import com.spotify.fileaccess.fileio.NativeFileIO;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 
 final class NativeSessionProbe {
-    private static final String HOST_ATTRIBUTE_KEY = "spatch.host";
-    private static final String HOST_ATTRIBUTE_VALUE = "orbit-fixture";
-
     private NativeSessionProbe() {}
 
     static String run(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeApplicationScope scope,
@@ -75,7 +65,7 @@ final class NativeSessionProbe {
             NativeFileIO files) throws Exception {
         // Orbit returns null when the product attributes map is empty.
         NativeSession session = Objects.requireNonNull(onCore(thread, () -> NativeSession.createNativeSessionWithoutAp(
-                thread, scope, credentials, oauth, Collections.singletonMap(HOST_ATTRIBUTE_KEY, HOST_ATTRIBUTE_VALUE),
+                thread, scope, credentials, oauth, Collections.singletonMap(ProductStateProbe.HOST_KEY, ProductStateProbe.HOST_VALUE),
                 deviceId)), "Orbit did not create the fixture session");
         try {
             runOnCore(thread, () -> {
@@ -93,9 +83,9 @@ final class NativeSessionProbe {
                                 authConfig, files)), "Orbit did not create the authenticated scope");
                 try {
                     runOnCore(thread, () -> requireEmpty(storage));
-                    String value = readProductState(thread, router);
+                    String fixture = ProductStateProbe.verify(thread, router);
                     runOnCore(thread, () -> requireEmpty(storage));
-                    return HOST_ATTRIBUTE_KEY + "=" + value;
+                    return fixture;
                 } finally {
                     runOnCore(thread, authenticated::destroy);
                 }
@@ -110,29 +100,6 @@ final class NativeSessionProbe {
                     session.destroy();
                 }
             });
-        }
-    }
-
-    private static String readProductState(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
-        Request request = new Request("POST",
-                "sp://esperanto/spotify.product_state.esperanto.proto.ProductState/GetValues", new byte[0]);
-        CompletableFuture<Response> response = new CompletableFuture<>();
-        NativeLifetime lifetime = (NativeLifetime) onCore(thread, () -> router.resolve(request, new ResolveCallback() {
-            @Override public void onError(Throwable error) { response.completeExceptionally(error); }
-            @Override public void onResolved(Response reply) { response.complete(reply); }
-        }));
-        try {
-            Response reply = response.get(5, TimeUnit.SECONDS);
-            if (reply.status != 200 || reply.body == null) {
-                throw new IOException("ProductState/GetValues returned Cosmos status " + reply.status);
-            }
-            String value = ProbeProto.stringMapValue(reply.body, 1, HOST_ATTRIBUTE_KEY);
-            if (!HOST_ATTRIBUTE_VALUE.equals(value)) {
-                throw new IOException("ProductState/GetValues returned an unexpected fixture attribute value");
-            }
-            return value;
-        } finally {
-            if (lifetime != null) runOnCore(thread, lifetime::destroy);
         }
     }
 
