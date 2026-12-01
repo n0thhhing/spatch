@@ -115,19 +115,30 @@ final class AuthProbe {
                             new com.spotify.authentication.oauthsetupimpl.Login5BackoffConfig(), false, false);
             // The session-create native (0xb82180) returns null when this Map is empty: it builds a std::map
             // from the entries and aborts the session config when size()==0. The Map is the account's Product
-            // State (AccountAttribute) map; its values are strings ("1"/"0" for booleans). A populated map is
-            // required even for the stored-credential path, so seed the attributes the account reports.
+            // State (AccountAttribute) map; its values are strings ("1"/"0" for booleans). The real map is the
+            // SpatchBoot "ProductStateMap" capture saved as product-state.txt ("key = value" lines) beside
+            // creds.txt; without it a minimal premium map is enough to create the session.
             java.util.Map<String, String> productState = new java.util.HashMap<>();
-            productState.put("type", "premium");
-            productState.put("catalogue", "premium");
-            productState.put("filter-explicit-content", "0");
+            File stateFile = new File(context.getExternalFilesDir(null), "product-state.txt");
+            if (stateFile.isFile()) {
+                for (String line : java.nio.file.Files.readAllLines(stateFile.toPath())) {
+                    int eq = line.indexOf(" = ");
+                    if (eq > 0) productState.put(line.substring(0, eq).trim(), line.substring(eq + 3));
+                }
+            }
+            if (productState.isEmpty()) {
+                productState.put("type", "premium");
+                productState.put("catalogue", "premium");
+                productState.put("filter-explicit-content", "0");
+            }
             com.spotify.connectivity.auth.NativeSession session =
                     com.spotify.connectivity.auth.NativeSession.createNativeSessionWithoutAp(
                             thread, scope, unenc, oauth, productState, deviceId);
 
             if (session == null) return "scope created, session NULL";
             String canonical = onCore(thread, session::getCanonicalUsername);
-            return "SESSION CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ")";
+            return "SESSION CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ", product state "
+                    + productState.size() + " keys" + (stateFile.isFile() ? " from file" : " stub") + ")";
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.

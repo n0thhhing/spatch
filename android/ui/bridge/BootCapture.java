@@ -26,6 +26,14 @@ public final class BootCapture {
         if (value == null) return;
         try {
             StringBuilder out = new StringBuilder(value.getClass().getName()).append('\n');
+            if (value instanceof java.util.Map) {
+                // The product-state map passed to createNativeSessionWithoutAp; a HashMap's own fields are useless.
+                for (java.util.Map.Entry<?, ?> e : ((java.util.Map<?, ?>) value).entrySet()) {
+                    out.append("  ").append(e.getKey()).append(" = ").append(render(e.getValue())).append('\n');
+                }
+                emit("ProductStateMap", out.toString());
+                return;
+            }
             for (Class<?> c = value.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
                 for (Field f : c.getDeclaredFields()) {
                     if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
