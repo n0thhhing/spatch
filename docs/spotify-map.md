@@ -76,7 +76,8 @@ Other details checked against the original APK:
 - `query_complete` is an enum string: `submit` for a completed query, `qac` for typed suggestions
   (`p.pob.f`). It is not a boolean.
 - `p.upn1.m` calls Spotify's locale normalizer (`p.w45.a`), which handles supported languages,
-  aliases and country codes. The bridge calls this same helper.
+  aliases and country codes. The bridge builds the same `language_COUNTRY` shape from the phone's
+  locale itself (`CoreBridge.searchLocale`), without Spotify's alias table.
 - `p.mo21` defines the singular entity names: `track`, `album`, `artist`, `playlist`, `show`,
   `audio_episode`. The bridge requests these supported result types with a native page limit of 20.
 - `on_demand_sets_enabled` is conditional on account configuration; the bridge does not force it.

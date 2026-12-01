@@ -147,8 +147,6 @@ public class Single<T> {
 }""",
     'p/yt20.java': """package p; public class yt20 {}
 """,
-    'p/v4p1.java': """package p;
-public class v4p1 { public static String s() { return "zh_TW"; } }""",
     'spatch/NativeTransport.java': """package spatch;
 import com.spotify.esperanto.esperanto.Transport;
 import io.reactivex.rxjava3.core.Observable;
@@ -228,7 +226,7 @@ public class CatalogRequestCheck {
         Map<String,String> last;
         public Single<Playlist4ApiProto.SelectedListContent> playlist(String playlistId) { throw new UnsupportedOperationException(); }
         public Single<BatchedExtensionResponse> extendedMetadata(com.google.protobuf.Empty request) { throw new UnsupportedOperationException(); }
-        public Single<p.ii31> lyrics(String trackId) { throw new UnsupportedOperationException(); }
+        public Single<com.spotify.lyrics.serviceretrofit.proto.v3.LyricsWrapperResponse> lyrics(String trackId) { throw new UnsupportedOperationException(); }
         @SuppressWarnings("unchecked")
         public Single<MainViewResponse> search(Map<String,String> params, Map<String,String> headers) {
             assert headers.isEmpty() : "Query metadata cannot be mixed with partial header metadata";
@@ -237,7 +235,7 @@ public class CatalogRequestCheck {
             UUID.fromString(params.get("request_id"));
             assert Math.abs(Long.parseLong(params.get("timestamp")) - System.currentTimeMillis()) < 10000;
             assert params.get("query_complete").equals("submit");
-            assert params.get("locale").equals("zh_TW") : "Use Spotify's normalized locale";
+            assert params.get("locale").equals("zh_TW") : "Send the phone's locale as language_COUNTRY";
             assert params.get("limit").equals("20");
             assert new HashSet<>(Arrays.asList(params.get("entity_types").split(","))).containsAll(Arrays.asList("track","album","artist","playlist","show","audio_episode"));
             last = new HashMap<>(params);
@@ -252,6 +250,10 @@ public class CatalogRequestCheck {
         }
     }
     public static void main(String[] args) throws Exception {
+        Locale.setDefault(Locale.TAIWAN);
+        assert CoreBridge.searchLocale(new Locale("iw", "IL")).equals("he_IL") : "Modern ISO language codes";
+        assert CoreBridge.searchLocale(new Locale("ja")).equals("ja");
+        assert CoreBridge.searchLocale(Locale.ROOT).equals("en");
         try { CoreBridge.search("test", ""); throw new AssertionError("Missing connection must fail"); }
         catch (IllegalStateException expected) { assert expected.getMessage().contains("starting"); }
         Maker maker = new Maker();

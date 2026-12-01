@@ -217,6 +217,17 @@ public final class CoreBridge implements Transport {
         if (assertion != null && assertion.getClass().getName().equals("p.yt20")) webgate = maker;
     }
 
+    /**
+     * The phone's locale as Spotify's search expects it, language_COUNTRY (zh_TW) or just the language. The language
+     * comes from the BCP 47 tag so it is the modern ISO code (he, id) rather than Java's legacy one (iw, in).
+     */
+    static String searchLocale(java.util.Locale locale) {
+        String language = locale.toLanguageTag().split("-")[0];
+        if (language.isEmpty() || language.equals("und")) return "en";
+        String country = locale.getCountry();
+        return country.isEmpty() ? language : language + "_" + country;
+    }
+
     /** Catalog search through SpotifyWeb with Spotify's search feature name. */
     public static byte[] search(String query, String pageToken) throws Exception {
         Object maker = webgate;
@@ -229,8 +240,7 @@ public final class CoreBridge implements Transport {
         params.put("entity_types", "track,album,artist,playlist,show,audio_episode");
         params.put("query_complete", "submit");
         params.put("show_type", "podcast");
-        Class<?> locale = Class.forName("p.v4p1", true, maker.getClass().getClassLoader());
-        params.put("locale", (String) locale.getMethod("s").invoke(null));
+        params.put("locale", searchLocale(java.util.Locale.getDefault()));
         // Match Spotify's query-metadata mode; header mode needs BOTH x-search-* headers plus _t.
         params.put("request_id", requestId);
         params.put("page_token", pageToken);
@@ -346,7 +356,7 @@ public final class CoreBridge implements Transport {
     private static Lyrics spotifyLyrics(String id) throws Exception {
         byte[] body;
         try {
-            body = ((p.ii31) web().lyrics(id).timeout(15, TimeUnit.SECONDS).blockingGet()).c();
+            body = bytes(web().lyrics(id).timeout(15, TimeUnit.SECONDS).blockingGet());
         } catch (RuntimeException failed) {
             throw new IllegalStateException(httpDetail(failed), failed);
         }
@@ -368,7 +378,6 @@ public final class CoreBridge implements Transport {
         while (root.getCause() != null && root.getCause() != root && !root.getClass().getName().contains("HttpException")) root = root.getCause();
         StringBuilder out = new StringBuilder(String.valueOf(root));
         try {
-            Class<?> body = Class.forName("p.ii31", true, root.getClass().getClassLoader());
             for (Class<?> c = root.getClass(); c != null && c != Throwable.class; c = c.getSuperclass()) {
                 for (java.lang.reflect.Field f : c.getDeclaredFields()) {
                     f.setAccessible(true);
@@ -377,10 +386,8 @@ public final class CoreBridge implements Transport {
                     for (java.lang.reflect.Field g : response.getClass().getDeclaredFields()) {
                         g.setAccessible(true);
                         Object v = g.get(response);
-                        if (body.isInstance(v)) {
-                            String text = (String) body.getMethod("f").invoke(v);
-                            out.append(" | body: ").append(text.substring(0, Math.min(300, text.length())));
-                        }
+                        String text = bodyText(v);
+                        if (text != null) out.append(" | body: ").append(text.substring(0, Math.min(300, text.length())));
                     }
                 }
             }
@@ -388,6 +395,24 @@ public final class CoreBridge implements Transport {
             // keep what we have
         }
         return out.toString();
+    }
+
+    /**
+     * The text of an error reply's body, found by shape rather than by its obfuscated name: okhttp's ResponseBody is the
+     * Closeable whose only public no-argument String accessor (besides toString) reads the body.
+     */
+    private static String bodyText(Object value) throws ReflectiveOperationException {
+        if (!(value instanceof java.io.Closeable)) return null;
+        for (Class<?> c = value.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            for (java.lang.reflect.Method m : c.getDeclaredMethods()) {
+                int mod = m.getModifiers();
+                if (m.getParameterCount() == 0 && m.getReturnType() == String.class && java.lang.reflect.Modifier.isPublic(mod)
+                    && !java.lang.reflect.Modifier.isStatic(mod) && !m.getName().equals("toString")) {
+                    return (String) m.invoke(value);
+                }
+            }
+        }
+        return null;
     }
 
     static String diagnostics() {

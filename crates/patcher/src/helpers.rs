@@ -6,7 +6,6 @@ include!(concat!(env!("OUT_DIR"), "/helpers.rs"));
 pub const STUBS: &[(&str, &str)] = &[
     ("x740.java", include_str!("../../../android/stubs/p/x740.java")),
     ("brs0.java", include_str!("../../../android/stubs/p/brs0.java")),
-    ("ii31.java", include_str!("../../../android/stubs/p/ii31.java")),
     ("gf60.java", include_str!("../../../android/stubs/p/gf60.java")),
     ("xmb.java", include_str!("../../../android/stubs/p/xmb.java")),
     ("ngr0.java", include_str!("../../../android/stubs/p/ngr0.java")),
@@ -27,6 +26,12 @@ pub const STUBS: &[(&str, &str)] = &[
         "MainViewResponse.java",
         include_str!(
             "../../../android/stubs/com/spotify/searchview/proto/MainViewResponse.java"
+        ),
+    ),
+    (
+        "LyricsWrapperResponse.java",
+        include_str!(
+            "../../../android/stubs/com/spotify/lyrics/serviceretrofit/proto/v3/LyricsWrapperResponse.java"
         ),
     ),
     ("Empty.java", include_str!("../../../android/stubs/com/google/protobuf/Empty.java")),
