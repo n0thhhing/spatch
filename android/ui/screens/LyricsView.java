@@ -465,6 +465,11 @@ final class LyricsView {
                     lines.addView(ui.emptyState("note", "badge6", empty, hint), ui.fill(-2));
                     return;
                 }
+                // Untimed lyrics don't claim the side panel: it moves on to Up next unless Lyrics was picked by hand.
+                if (onEmpty != null && !WordAlign.isSynced(found)) {
+                    onEmpty.run();
+                    if (!alive.getAsBoolean()) return;
+                }
                 lines.removeView(status);
                 if (found.generated) {
                     TextView note = ui.text("Generated on this phone · may be wrong", 12, () -> ui.inkDim, false);

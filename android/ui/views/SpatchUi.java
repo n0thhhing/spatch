@@ -1113,16 +1113,16 @@ public final class SpatchUi extends FrameLayout {
                 if (sideTab != 1 && sideTabSelect != null) post(() -> { if (sideTabSelect != null) sideTabSelect.accept(1, true); });
             } else if (sideTab == 0) {
                 post(() -> playerScreen.loadSidePanel(false, 0));
-            } else {
+            } else if (!playerScreen.queuePinned()) {
                 String trackId = uri.substring(uri.lastIndexOf(':') + 1);
                 String trackUri = uri, trackTitle = title, trackArtist = artist;
                 submit(ART, () -> {
                     Lyrics got = null;
                     try { got = CoreBridge.lyrics(trackId, trackTitle, trackArtist, 0); } catch (Throwable ignored) {}
-                    boolean has = got != null && got.words.length > 0;
+                    boolean has = WordAlign.isSynced(got); // untimed text isn't worth leaving Up next for
                     if (!has) noLyricsUri = trackUri;
                     post(() -> {
-                        if (has && !sideTabManual && sideHost != null && sideTab == 1 && sideTabSelect != null && trackUri.equals(uri)) {
+                        if (has && !playerScreen.queuePinned() && !sideTabManual && sideHost != null && sideTab == 1 && sideTabSelect != null && trackUri.equals(uri)) {
                             sideTabSelect.accept(0, true);
                         }
                     });

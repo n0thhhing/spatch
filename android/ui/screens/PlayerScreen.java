@@ -446,13 +446,15 @@ final class PlayerScreen {
         idleTouched();
         if (land) {
             ui.sideTabManual = false;
-            ui.sideTab = (ui.uri.isEmpty() || ui.uri.equals(ui.noLyricsUri)) ? 1 : 0;
+            ui.sideTab = (queuePinned() || ui.uri.isEmpty() || ui.uri.equals(ui.noLyricsUri)) ? 1 : 0;
             Controls.SlidingTabs tabContainer = ui.controls.new SlidingTabs(
                 new String[]{ "Lyrics", "Up next" }, ui.sideTab, 3, 18, 13, true,
                 () -> (ui.ink & 0x00ffffff) | 0x16000000, () -> ui.inkDim, null,
                 pick -> {
-                    if (ui.sideTab == pick) return;
+                    // Choosing Up next holds the panel there, across songs and restarts, until Lyrics is tapped.
+                    ui.prefs.edit().putBoolean("side_queue_pinned", pick == 1).apply();
                     ui.sideTabManual = true;
+                    if (ui.sideTab == pick) return;
                     if (ui.sideTabSelect != null) ui.sideTabSelect.accept(pick, true);
                 }
             );
@@ -477,6 +479,10 @@ final class PlayerScreen {
         }
     }
 
+    boolean queuePinned() {
+        return ui.pref("side_queue_pinned", false);
+    }
+
     /** Landscape: fills the right panel with synced lyrics or the interactive Up next queue. */
     void loadSidePanel(boolean cascade) { loadSidePanel(cascade, 0); }
 
@@ -494,7 +500,7 @@ final class PlayerScreen {
             scroll.setFadingEdgeLength(ui.dp(56));
             LinearLayout tracks = ui.column();
             tracks.setPadding(0, ui.dp(4), 0, ui.dp(24));
-            fillQueueList(tracks, cascade, false);
+            fillQueueList(tracks, cascade, false, ui.sideQueueOffset);
             scroll.addView(tracks, new ScrollView.LayoutParams(-1, -2));
             host.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
             SpatchUi.keepScroll(scroll, ui.sideQueueOffset);
@@ -915,7 +921,7 @@ final class PlayerScreen {
         tracks.setClipChildren(false);
         tracks.setClipToPadding(false);
         tracks.setPadding(0, ui.dp(12), 0, ui.dp(24));
-        fillQueueList(tracks, queueFresh, true);
+        fillQueueList(tracks, queueFresh, true, offset);
         queueScroll.addView(tracks, new ScrollView.LayoutParams(-1, -2));
         queueFresh = false;
         FrameLayout frame = new FrameLayout(ui.activity);
@@ -927,16 +933,25 @@ final class PlayerScreen {
         SpatchUi.keepScroll(queueScroll, offset);
     }
 
-    private void fillQueueList(LinearLayout tracks, boolean cascade, boolean showNowPlaying) {
+    private void fillQueueList(LinearLayout tracks, boolean cascade, boolean showNowPlaying, int offset) {
         if (showNowPlaying) {
             tracks.addView(ui.text("Now playing", 14, () -> ui.accent, true), ui.fill(-2));
             tracks.addView(ui.text(ui.title.isEmpty() ? "Nothing playing" : ui.title, 22, () -> ui.ink, true), ui.fill(-2));
             tracks.addView(ui.text(ui.artist, 14, () -> ui.inkDim, false), ui.fill(-2));
         }
         tracks.addView(ui.text(ui.source.isEmpty() ? "Up next" : "Next from " + ui.source, showNowPlaying ? 16 : 14, () -> ui.accent, true), ui.fill(ui.dp(showNowPlaying ? 48 : 36)));
-        for (int i = 0; i < ui.upcoming.size(); i++) {
+        // A long queue built in one go stalls the tab switch. Only the rows that can be seen (down to where the list
+        // was scrolled) are made now; the rest follow a few per frame once the slide has finished.
+        int first = Math.min(ui.upcoming.size(), 10 + offset / ui.dp(66));
+        addQueueRows(tracks, ui.upcoming, 0, first, cascade);
+        if (first < ui.upcoming.size()) addQueueRowsLater(tracks, ui.upcoming, first, 280);
+        if (ui.upcoming.isEmpty()) tracks.addView(ui.emptyState("queue", "badge4", "Nothing queued after this", "Add songs from any list with Add to queue"), ui.fill(-2));
+    }
+
+    private void addQueueRows(LinearLayout tracks, java.util.List<MediaEntry> list, int from, int to, boolean cascade) {
+        for (int i = from; i < to; i++) {
             final int index = i;
-            MediaEntry entry = ui.upcoming.get(i);
+            MediaEntry entry = list.get(i);
             LinearLayout line = entry.editable ? new QueueRow(tracks, index, entry) : ui.row();
             Row song = ui.new Row();
             song.onMore = () -> queueActions(index, entry);
@@ -952,7 +967,15 @@ final class PlayerScreen {
                 line.animate().alpha(1f).translationY(0).setStartDelay(60L + i * 30L).setDuration(380).setInterpolator(new android.view.animation.PathInterpolator(.38f, 1.21f, .22f, 1f)).start();
             }
         }
-        if (ui.upcoming.isEmpty()) tracks.addView(ui.emptyState("queue", "badge4", "Nothing queued after this", "Add songs from any list with Add to queue"), ui.fill(-2));
+    }
+
+    private void addQueueRowsLater(LinearLayout tracks, java.util.List<MediaEntry> list, int from, long delay) {
+        tracks.postDelayed(() -> {
+            if (!tracks.isAttachedToWindow()) return; // a newer queue or another tab has replaced this list
+            int to = Math.min(list.size(), from + 4);
+            addQueueRows(tracks, list, from, to, false);
+            if (to < list.size()) addQueueRowsLater(tracks, list, to, 16);
+        }, delay);
     }
 
     /**
