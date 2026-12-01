@@ -1,10 +1,12 @@
 package com.spotify.esperanto.esperantoimpl;
 
+import io.reactivex.rxjava3.core.Observer;
 import io.reactivex.rxjava3.disposables.Disposable;
 
 // Hand-written so invalidate()/onNext() have real bodies (Orbit calls them by name through JNI when wiring a
-// stream subscription). handleOnNext / onSubscribe / destroy stay native.
-public final class NativeObserver {
+// stream subscription). It is a real RxJava Observer so a host-returned Observable can push into it;
+// handleOnNext / onSubscribe / destroy stay native.
+public final class NativeObserver implements Observer<Object> {
     private long nThis;
     private volatile boolean isInvalidated;
 

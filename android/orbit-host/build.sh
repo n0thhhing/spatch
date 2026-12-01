@@ -37,9 +37,10 @@ python3 "$here/emit-bindings.py" "$here/jni-abi.tsv" "$work/bindings"
 while IFS= read -r -d '' source; do
     sources+=("$source")
 done < <(find "$here/src" "$work/bindings" -name '*.java' -print0)
-javac --release 11 -cp "$android" -d "$work/classes" "${sources[@]}"
+libs=$(printf '%s:' "$here"/libs/*.jar)
+javac --release 11 -cp "$android:$libs" -d "$work/classes" "${sources[@]}"
 (cd "$work/classes" && jar cf "$work/host.jar" .)
-"$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar"
+"$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar" "$here"/libs/*.jar
 "$bt/aapt2" link -I "$android" --manifest "$here/AndroidManifest.xml" --min-sdk-version 29 \
     --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$work/app.apk"
 (cd "$work" && zip -q -0 app.apk classes.dex "$lib")

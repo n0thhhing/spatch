@@ -400,13 +400,5 @@ class	com/spotify/settings/settingsimpl/NativeSettings
 	native	exitAuthenticatedScope	()V
 	native	setDelegate	(Lcom/spotify/settings/settings/SettingsDelegate;)V
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Ljava/lang/String;)Lcom/spotify/settings/settingsimpl/NativeSettings;
-interface	io/reactivex/rxjava3/core/Emitter
-	method	onNext	(Ljava/lang/Object;)V
-interface	io/reactivex/rxjava3/core/SingleEmitter
-	method	onSuccess	(Ljava/lang/Object;)V
-	method	setCancellable	(Lio/reactivex/rxjava3/functions/Cancellable;)V
-interface	io/reactivex/rxjava3/disposables/Disposable
-interface	io/reactivex/rxjava3/functions/Cancellable
-	method	cancel	()V
 class	spotify/connectivity/http/proto/ConnectionMetrics
 	method	toByteArray	()[B
