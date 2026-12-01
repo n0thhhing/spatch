@@ -216,7 +216,7 @@ final class PlayerScreen {
             playerCol.setPadding(ui.dp(18) + side, ui.dp(2), ui.dp(10), ui.dp(4) + inset.bottom);
             playerSide.setPadding(ui.dp(10), ui.dp(6), ui.dp(18) + side, ui.dp(8) + inset.bottom);
         } else {
-            playerCol.setPadding(ui.dp(18) + inset.left, ui.dp(10) + Math.max(inset.top, ui.dp(28)), ui.dp(18) + inset.right, ui.dp(14) + inset.bottom);
+            playerCol.setPadding(ui.dp(18) + inset.left, ui.dp(10) + Math.max(inset.top, ui.dp(28)), ui.dp(18) + inset.right, ui.dp(2) + inset.bottom);
         }
     }
 

@@ -87,7 +87,7 @@ final class LyricsView {
         if (!ui.motion()) {
             params.height = open ? -2 : 0;
             params.topMargin = open ? ui.dp(4) : 0;
-            params.bottomMargin = open ? ui.dp(12) : 0;
+            params.bottomMargin = open ? ui.dp(2) : 0;
             box.setLayoutParams(params);
             box.setAlpha(open ? 1f : 0f);
             return;
@@ -99,13 +99,13 @@ final class LyricsView {
             params.height = (int) a.getAnimatedValue();
             float shown = full == 0 ? 0 : Math.min(1f, params.height / (float) full);
             params.topMargin = Math.round(ui.dp(4) * shown);
-            params.bottomMargin = Math.round(ui.dp(12) * shown);
+            params.bottomMargin = Math.round(ui.dp(2) * shown);
             box.setLayoutParams(params);
         });
         grow.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator done) {
                 params.topMargin = open ? ui.dp(4) : 0;
-                params.bottomMargin = open ? ui.dp(12) : 0;
+                params.bottomMargin = open ? ui.dp(2) : 0;
                 if (open) params.height = -2;
                 box.setLayoutParams(params);
             }
