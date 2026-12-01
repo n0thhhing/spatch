@@ -818,7 +818,10 @@ final class ArtworkViews {
             float ringStroke = Math.max(ui.dp(2f), Math.min(ui.dp(3.5f), s * 0.014f));
             float bar = Math.min(ui.dp(30), Math.max(ui.dp(12), s * 0.12f));
             float stroke = Math.min(ui.dp(6), (float) (Math.PI * 2 * Math.max(ui.dp(28), s / 2f - bar - ui.dp(6)) / bars) * .52f);
-            float ring = Math.max(ui.dp(28), s / 2f - bar - ui.dp(4) - stroke * .5f);
+            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing Material shapes, 5 scope.
+            int style = ui.prefs.getInt("viz", 0);
+            // Only the styles that draw outside the ring keep room for it; otherwise the cover takes the space.
+            float ring = Math.max(ui.dp(28), style == 1 || style == 2 ? s / 2f - ui.dp(8) : s / 2f - bar - ui.dp(4) - stroke * .5f);
             float artR = Math.max(ui.dp(24), ring - ringStroke * .5f - ui.dp(3));
             boolean animate = ui.motion();
             boolean run = ui.playing && animate;
@@ -857,8 +860,6 @@ final class ArtworkViews {
             float dt = lastFrame == 0 ? .016f : Math.min(.05f, (now - lastFrame) / 1000f);
             lastFrame = now;
             if (shown != null && run && ui.pref("spin", true)) angle = (angle + 7.2f * dt) % 360f;
-            // Visualizer style: 0 bars, 1 ring only, 2 off, 3 smooth radial contour, 4 morphing Material shapes, 5 scope.
-            int style = ui.prefs.getInt("viz", 0);
             boolean shapes = style == 4 && morphs.length > 1;
             if (shapes) {
                 // The music picks the shape: its character (quiet, bass-heavy, bright or in between) chooses a
@@ -878,8 +879,8 @@ final class ArtworkViews {
                 float[] from = morphs[morphFrom], to = morphs[morphTo];
                 shapeMin = 1f;
                 for (int i = 0; i < 144; i++) shapeMin = Math.min(shapeMin, shapeR[i] = from[i] + (to[i] - from[i]) * e);
-                // No ring is drawn in this style, so the shape's tips may reach a little into the bars' space.
-                shapeSize = (ring + bar * .2f) * (1f + bassBreath * .05f);
+                // No ring or bars here, so the shape fills the view, leaving just its outline and the bass push.
+                shapeSize = Math.max(ui.dp(28), (s / 2f - ui.dp(10)) / 1.05f) * (1f + bassBreath * .05f);
                 shapeTurn = (float) Math.toRadians(angle) + morphTurn;
                 shapeCover(c, shown, previous, fade, cx, cy);
             } else {

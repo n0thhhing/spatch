@@ -330,7 +330,10 @@ final class PlayerScreen {
         (land ? sideColumn : col).addView(top, ui.fill(-2));
 
         ui.disc = ui.artwork.new Disc();
-        col.addView(ui.disc, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout.LayoutParams discParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        // Upright, the cover reaches past the column's side padding (see fitInsets) to nearly the screen's width.
+        if (!land) discParams.leftMargin = discParams.rightMargin = -ui.dp(18);
+        col.addView(ui.disc, discParams);
         // The visualizer's glow reaches past the disc's own square; let every container up to the player draw it whole.
         View discView = ui.disc;
         ui.disc.post(() -> {
