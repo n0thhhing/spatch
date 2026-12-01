@@ -8,7 +8,7 @@ import java.util.List;
 
 /**
  * Spotify's own multi-account switching, driven from Spatch's screen. A patcher edit hands over Spotify's account
- * switcher (p.cs in 9.2.0.2053, see refs/notes/symbols.md) when Spotify builds it; Spatch lists the saved accounts
+ * switcher (S_AccountSwitcher, see refs/notes/symbols.md) when Spotify builds it; Spatch lists the saved accounts
  * from it and gives the chosen one to Spotify's switching screen, which signs in with the credentials it stored. No
  * credentials pass through Spatch.
  */
@@ -43,20 +43,20 @@ public final class AccountSwitcher {
         Object s = switcher;
         if (s == null) return out;
         try {
-            Object single = s.getClass().getMethod("k").invoke(s);
+            Object single = s.getClass().getMethod("S_AccountSwitcher.savedAccounts").invoke(s);
             // RxJava's Single, by reflection so builds without Spotify's classes (the preview) still compile.
             Object timed = single.getClass().getMethod("timeout", long.class, java.util.concurrent.TimeUnit.class).invoke(single, 5L, java.util.concurrent.TimeUnit.SECONDS);
             Object result = timed.getClass().getMethod("blockingGet").invoke(timed);
             if (!(result instanceof List)) return out;
             for (Object profile : (List<?>) result) {
-                String username = text(profile, "a");
+                String username = text(profile, "S_SavedAccount.username");
                 if (username.isEmpty()) continue;
                 // Which of the two strings is the photo isn't named in the obfuscated build: the web address is.
-                String b = text(profile, "b"), c = text(profile, "c");
+                String b = text(profile, "S_SavedAccount.nameOrPhoto1"), c = text(profile, "S_SavedAccount.nameOrPhoto2");
                 boolean bIsImage = b.startsWith("http");
                 String image = bIsImage ? b : c.startsWith("http") ? c : "";
                 String name = bIsImage ? c : b;
-                Object used = field(profile, "f");
+                Object used = field(profile, "S_SavedAccount.lastUsed");
                 out.add(new Account(username, name.isEmpty() || name.startsWith("http") ? username : name, image, used instanceof Long ? (Long) used : 0L));
             }
         } catch (ReflectiveOperationException | RuntimeException failed) {
@@ -72,7 +72,7 @@ public final class AccountSwitcher {
      */
     static boolean switchTo(Activity activity, String username) {
         try {
-            Class<?> action = Class.forName("p.av", true, AccountSwitcher.class.getClassLoader());
+            Class<?> action = Class.forName("p.S_AccountSwitchAction", true, AccountSwitcher.class.getClassLoader());
             Object switchAction = action.getConstructor(String.class, String.class, String.class).newInstance(username, null, "spatch");
             Intent intent = new Intent()
                 .setClassName(activity, "com.spotify.accountswitching.switcheruiimpl.AccountSwitcherActivity")

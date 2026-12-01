@@ -16,6 +16,7 @@ exactly one anchor match; the diagnostic controls described below default off.
 make room for their new calls. They keep their original class names in `classes16.dex`, where the
 [Java helpers](../crates/patcher/src/helpers.rs) also live.
 
+- Obfuscated names are written as `S_<Class>` and `S_<Owner>.<member>` in the Java, stubs and [smali edits](../crates/patcher/src/edits.rs) (`Lp/S_AccountSwitcher;`, `getMethod("S_HttpUrl.toUri")`). [names.rs](../crates/patcher/src/names.rs) swaps in each from the build's column of [aliases.tsv](../tools/port/aliases.tsv) before anything is compiled or edited. [SpotifyWeb.java](../android/ui/bridge/SpotifyWeb.java) uses plain Retrofit names from [Http.java](../android/ui/bridge/Http.java) (`@GET`, `@Path`, ...), which the patcher maps to the `S_Get`, `S_Path`, ... rows.
 - [CoreBridge.java](../android/ui/bridge/CoreBridge.java) bridges calls and subscriptions between Rust and Spotify's transport.
 - [Subscriptions.java](../android/ui/bridge/Subscriptions.java) owns Rx disposables, including synchronous termination and cancellation races.
 - [SpatchApp.java](../android/ui/bridge/SpatchApp.java) loads the Rust library and mounts the UI on the activity.

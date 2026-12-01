@@ -145,7 +145,7 @@ public class Single<T> {
         return () -> {};
     }
 }""",
-    'p/yt20.java': """package p; public class yt20 {}
+    'p/S_AppWebgateAssertion.java': """package p; public class S_AppWebgateAssertion {}
 """,
     'spatch/NativeTransport.java': """package spatch;
 import com.spotify.esperanto.esperanto.Transport;
@@ -257,7 +257,7 @@ public class CatalogRequestCheck {
         try { CoreBridge.search("test", ""); throw new AssertionError("Missing connection must fail"); }
         catch (IllegalStateException expected) { assert expected.getMessage().contains("starting"); }
         Maker maker = new Maker();
-        CoreBridge.webgate(maker, new p.yt20());
+        CoreBridge.webgate(maker, new p.S_AppWebgateAssertion());
         CoreBridge.webgate(new Object(), new Object());
         CoreBridge.webgate(new Object(), null);
         String query = "Björk & 東京 + Radiohead";

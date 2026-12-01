@@ -1,4 +1,6 @@
-//! Every guarded smali edit: each anchor must match exactly once or the build stops.
+//! Every guarded smali edit: each anchor must match exactly once or the build stops. Obfuscated classes
+//! and members are written as S_<Class> and S_<Owner>.<member> (see names.rs), in file names, anchors
+//! and replacements alike.
 
 pub struct Edit {
     pub file: &'static str,
@@ -7,7 +9,7 @@ pub struct Edit {
 }
 
 pub const EDITS: [Edit; 8] = [
-    Edit { file: "smali/com/spotify/connectivity/httpretrofit/RetrofitMaker.smali", anchor: "    iput-object p5, p0, Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;->mAssertion:Lp/hv31;\n", replacement: "    iput-object p5, p0, Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;->mAssertion:Lp/hv31;\n\n    invoke-static {p0, p5}, Lspatch/CoreBridge;->webgate(Ljava/lang/Object;Ljava/lang/Object;)V\n" },
+    Edit { file: "smali/com/spotify/connectivity/httpretrofit/RetrofitMaker.smali", anchor: "    iput-object p5, p0, Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;->mAssertion:Lp/S_RetrofitAssertion;\n", replacement: "    iput-object p5, p0, Lcom/spotify/connectivity/httpretrofit/RetrofitMaker;->mAssertion:Lp/S_RetrofitAssertion;\n\n    invoke-static {p0, p5}, Lspatch/CoreBridge;->webgate(Ljava/lang/Object;Ljava/lang/Object;)V\n" },
     // The Rust app reaches Spotify's core through the same Esperanto transports Spotify's screens use:
     // every client's transport passes through CoreBridge.
     Edit { file: "smali/com/spotify/esperanto/esperanto/ClientBase.smali", anchor: "    iput-object p1, p0, Lcom/spotify/esperanto/esperanto/ClientBase;->transport:Lcom/spotify/esperanto/esperanto/Transport;\n", replacement: "    invoke-static {p1}, Lspatch/CoreBridge;->wrap(Ljava/lang/Object;)Lcom/spotify/esperanto/esperanto/Transport;\n\n    move-result-object p1\n\n    iput-object p1, p0, Lcom/spotify/esperanto/esperanto/ClientBase;->transport:Lcom/spotify/esperanto/esperanto/Transport;\n" },
@@ -20,15 +22,15 @@ pub const EDITS: [Edit; 8] = [
     // The extended-metadata service 502s the app's own token but accepts a web-player one; this
     // swaps the bearer on that one webgate path only, falling back to the app's token on any error.
     Edit {
-        file: "smali/p/w7m1.smali",
-        anchor: ".method public static b(Lp/hy01;Lp/a631;Ljava/lang/String;Lp/fh31;)Lp/fh31;\n    .locals 2\n\n",
-        replacement: ".method public static b(Lp/hy01;Lp/a631;Ljava/lang/String;Lp/fh31;)Lp/fh31;\n    .locals 2\n\n    invoke-static {p1, p2}, Lspatch/WebAuth;->auth(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object p2\n\n",
+        file: "S_BearerAuth",
+        anchor: ".method public static S_BearerAuth.withBearer(Lp/S_InterceptorChain;Lp/S_HttpRequest;Ljava/lang/String;Lp/S_HttpResponse;)Lp/S_HttpResponse;\n    .locals 2\n\n",
+        replacement: ".method public static S_BearerAuth.withBearer(Lp/S_InterceptorChain;Lp/S_HttpRequest;Ljava/lang/String;Lp/S_HttpResponse;)Lp/S_HttpResponse;\n    .locals 2\n\n    invoke-static {p1, p2}, Lspatch/WebAuth;->auth(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;\n\n    move-result-object p2\n\n",
     },
     // Spotify's account switcher, so Spatch can list saved accounts and start a switch from its own screen
     // (AccountSwitcher.java); handed over at the end of its constructor.
     Edit {
-        file: "smali_classes14/p/cs.smali",
-        anchor: "    iput-object p12, p0, Lp/cs;->l:Lp/zdn;\n",
-        replacement: "    iput-object p12, p0, Lp/cs;->l:Lp/zdn;\n\n    invoke-static {p0}, Lspatch/AccountSwitcher;->captured(Ljava/lang/Object;)V\n",
+        file: "S_AccountSwitcher",
+        anchor: "    iput-object p12, p0, Lp/S_AccountSwitcher;->S_AccountSwitcher.dispatcher:Lp/S_CoroutineDispatcher;\n",
+        replacement: "    iput-object p12, p0, Lp/S_AccountSwitcher;->S_AccountSwitcher.dispatcher:Lp/S_CoroutineDispatcher;\n\n    invoke-static {p0}, Lspatch/AccountSwitcher;->captured(Ljava/lang/Object;)V\n",
     },
 ];

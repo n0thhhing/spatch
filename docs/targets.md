@@ -34,6 +34,7 @@ discovery against the inspected cross-version bindings.
 2. Review the [manual alias table](../tools/port/aliases.tsv) and compare classes with
    `python3 tools/port/diff-target.py <alias-or-smali-path> --work <work-dir>`.
 3. Update the pinned input hashes in [crates/patcher/src/input.rs](../crates/patcher/src/input.rs), the DEX hashes and relocation
-   paths in [crates/patcher/src/dex.rs](../crates/patcher/src/dex.rs), and any changed paths or anchors in [crates/patcher/src/edits.rs](../crates/patcher/src/edits.rs).
+   paths in [crates/patcher/src/dex.rs](../crates/patcher/src/dex.rs), any changed paths or anchors in [crates/patcher/src/edits.rs](../crates/patcher/src/edits.rs),
+   and a new build column in [tools/port/aliases.tsv](../tools/port/aliases.tsv) for every `S_<Class>` and `S_<Owner>.<member>`.
 4. Run the [DEX dry run](../README.md#usage) and test a signed build on a device. The patcher checks
    that every anchor matches once and that rebuilt DEX files stay within the reference limits.

@@ -4,13 +4,13 @@ include!(concat!(env!("OUT_DIR"), "/helpers.rs"));
 
 /// Stand-ins used by javac, never packaged in the helper DEX.
 pub const STUBS: &[(&str, &str)] = &[
-    ("x740.java", include_str!("../../../android/stubs/p/x740.java")),
-    ("brs0.java", include_str!("../../../android/stubs/p/brs0.java")),
-    ("gf60.java", include_str!("../../../android/stubs/p/gf60.java")),
-    ("xmb.java", include_str!("../../../android/stubs/p/xmb.java")),
-    ("ngr0.java", include_str!("../../../android/stubs/p/ngr0.java")),
-    ("pjz0.java", include_str!("../../../android/stubs/p/pjz0.java")),
-    ("pc60.java", include_str!("../../../android/stubs/p/pc60.java")),
+    ("S_Get.java", include_str!("../../../android/stubs/p/S_Get.java")),
+    ("S_Path.java", include_str!("../../../android/stubs/p/S_Path.java")),
+    ("S_Headers.java", include_str!("../../../android/stubs/p/S_Headers.java")),
+    ("S_Body.java", include_str!("../../../android/stubs/p/S_Body.java")),
+    ("S_Post.java", include_str!("../../../android/stubs/p/S_Post.java")),
+    ("S_QueryMap.java", include_str!("../../../android/stubs/p/S_QueryMap.java")),
+    ("S_HeaderMap.java", include_str!("../../../android/stubs/p/S_HeaderMap.java")),
     ("Action.java", include_str!("../../../android/stubs/io/reactivex/rxjava3/functions/Action.java")),
     ("Consumer.java", include_str!("../../../android/stubs/io/reactivex/rxjava3/functions/Consumer.java")),
     ("Disposable.java", include_str!("../../../android/stubs/io/reactivex/rxjava3/disposables/Disposable.java")),

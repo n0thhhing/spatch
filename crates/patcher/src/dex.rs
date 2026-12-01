@@ -76,9 +76,9 @@ pub fn check_originals(base: &Path) -> Result<()> {
 
 /// Replaces the single occurrence of `anchor`; zero or several occurrences is a hard error.
 pub fn apply(text: &str, edit: &Edit) -> Result<String> {
-    let anchor = edit.anchor;
-    match text.matches(anchor).count() {
-        1 => Ok(text.replacen(anchor, edit.replacement, 1)),
+    let anchor = crate::names::rewrite(edit.anchor)?;
+    match text.matches(&anchor).count() {
+        1 => Ok(text.replacen(&anchor, &crate::names::rewrite(edit.replacement)?, 1)),
         n => Err(format!(
             "{}: expected 1 anchor, found {n}: {:?}",
             edit.file,
@@ -162,7 +162,7 @@ fn rebuild(
         ],
     )?;
     for e in &EDITS {
-        let path = smali.join(e.file);
+        let path = smali.join(crate::names::smali_file(e.file)?);
         fs::write(&path, apply(&fs::read_to_string(&path)?, e)?)?;
     }
     // Their original DEX tables are full. Keep these classes' names and behavior in
@@ -252,10 +252,11 @@ fn compile_helper(
     ];
     let stub_paths: Vec<_> = STUBS
         .iter()
-        .map(|(n, _)| stub_src.join(n))
-        .collect();
+        // The extension is kept out of the rewrite: `S_Get.java` would otherwise read as a member token.
+        .map(|(n, _)| Ok(stub_src.join(format!("{}.java", crate::names::rewrite(n.trim_end_matches(".java"))?))))
+        .collect::<Result<_>>()?;
     for ((_, src), p) in STUBS.iter().zip(&stub_paths) {
-        fs::write(p, src)?;
+        fs::write(p, crate::names::rewrite(src)?)?;
         javac_stubs.push(p.as_os_str());
     }
     let javac = tools.java_home.join("bin/javac");
@@ -279,6 +280,7 @@ fn compile_helper(
             fs::create_dir_all(parent)?;
         }
         // The developer report names the commit these helpers were built from.
+        let src = crate::names::rewrite(&crate::names::retrofit(src))?;
         fs::write(p, src.replace("@SPATCH_PATCHES@", option_env!("GITHUB_SHA").unwrap_or_default()))?;
         javac_helpers.push(p.as_os_str());
     }
@@ -394,6 +396,7 @@ pub fn check_ref_limits(entry: &str, dexdump: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     /// Spotify's classes sit in other packages: a hook that isn't public crashes at its first call.
@@ -425,13 +428,30 @@ mod tests {
         }
     }
 
+    /// Every helper and stub must come out of the rewrite with no alias or Http annotation left over.
+    #[test]
+    fn helpers_and_stubs_resolve_every_alias() {
+        for (name, src) in HELPERS.iter().chain(STUBS) {
+            let out = crate::names::rewrite(&crate::names::retrofit(src)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(!out.contains("\"S_"), "{name}: unresolved alias string");
+            if src.contains("import spatch.Http.") {
+                assert!(!["@GET", "@POST", "@Headers", "@Path(", "@Body", "@QueryMap", "@HeaderMap"].iter().any(|a| out.contains(a)), "{name}");
+            }
+        }
+        let web = HELPERS.iter().find(|(n, _)| *n == "SpotifyWeb").unwrap().1;
+        let web = crate::names::rewrite(&crate::names::retrofit(web)).unwrap();
+        assert!(web.contains("@p.x740(\"playlist/v2/playlist/{playlist_id}\")"), "{web}");
+        assert!(web.contains("@p.pc60 Map"));
+    }
+
     #[test]
     fn edits_require_exactly_one_anchor() {
         for e in &EDITS {
-            let patched = apply(&format!("x\n{}y", e.anchor), e).unwrap();
-            assert_eq!(patched, format!("x\n{}y", e.replacement));
+            let (anchor, replacement) = (crate::names::rewrite(e.anchor).unwrap(), crate::names::rewrite(e.replacement).unwrap());
+            let patched = apply(&format!("x\n{anchor}y"), e).unwrap();
+            assert_eq!(patched, format!("x\n{replacement}y"));
             assert!(apply("nothing", e).is_err(), "{} needs its anchor", e.file);
-            assert!(apply(&e.anchor.repeat(2), e).is_err(), "{}: an anchor twice is ambiguous", e.file);
+            assert!(apply(&anchor.repeat(2), e).is_err(), "{}: an anchor twice is ambiguous", e.file);
         }
     }
 

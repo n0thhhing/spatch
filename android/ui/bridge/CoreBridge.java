@@ -214,7 +214,7 @@ public final class CoreBridge implements Transport {
 
     /** Hook: t4c0.B's app factory, excluding vhg0's separate native-playback factory. */
     public static void webgate(Object maker, Object assertion) {
-        if (assertion != null && assertion.getClass().getName().equals("p.yt20")) webgate = maker;
+        if (assertion != null && assertion.getClass().getName().equals("p.S_AppWebgateAssertion")) webgate = maker;
     }
 
     /**
@@ -269,6 +269,10 @@ public final class CoreBridge implements Transport {
         }
     }
 
+    private static com.google.protobuf.Empty carrier(byte[] request) throws ReflectiveOperationException {
+        return (com.google.protobuf.Empty) com.google.protobuf.Empty.class.getMethod("S_Empty.parseFrom", byte[].class).invoke(null, (Object) request);
+    }
+
     private static byte[] bytes(Object message) throws ReflectiveOperationException {
         return (byte[]) message.getClass().getMethod("toByteArray").invoke(message);
     }
@@ -289,7 +293,7 @@ public final class CoreBridge implements Transport {
      */
     public static byte[] extendedMetadata(byte[] request) throws Exception {
         try {
-            return bytes(web().extendedMetadata(com.google.protobuf.Empty.q(request)).timeout(15, TimeUnit.SECONDS).blockingGet());
+            return bytes(web().extendedMetadata(carrier(request)).timeout(15, TimeUnit.SECONDS).blockingGet());
         } catch (RuntimeException failed) {
             throw new IllegalStateException(httpDetail(failed), failed);
         }

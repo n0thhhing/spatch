@@ -1,7 +1,9 @@
 # Spatch's own names for the obfuscated Spotify classes it uses, and where each is in a build.
-# Used by manual porting scripts to label classes across Spotify versions.
+# Java, stubs and smali edits write S_<alias>; crates/patcher/src/names.rs swaps in the supported
+# build's name before anything is compiled or edited. A class cell is <smali folder>/<class>; a member row
+# (Owner.member, written S_Owner.member) holds the bare obfuscated name. Blank means unused in that build.
 # A trailing ? marks a tentative mapping.
-alias	9.1.98.521	9.2.0.26
+alias	9.1.98.521	9.2.0.26	9.2.0.2053
 AccountRow	smali_classes2/ag81	smali_classes2/fh81
 SearchChipCopy	smali_classes2/aj00	smali_classes2/nj00
 SettingsRowTrailing	smali_classes8/ap00	smali_classes8/sp00
@@ -220,3 +222,37 @@ ArtistSeeMore		smali_classes8/c680
 ArtistLikedSongsRow		smali_classes4/xto1
 EncoreText	-	smali_classes4/uwo1
 EncoreTrackRow	-	smali_classes4/kto1
+Get			smali_classes2/x740
+Post			smali_classes2/ngr0
+Headers			smali_classes2/gf60
+Path			smali_classes2/brs0
+Body			smali_classes2/xmb
+QueryMap			smali_classes2/pjz0
+HeaderMap			smali_classes2/pc60
+RetrofitAssertion			smali/hv31
+AppWebgateAssertion			smali_classes7/yt20
+BearerAuth			smali/w7m1
+InterceptorChain			smali_classes2/hy01
+HttpRequest			smali_classes2/a631
+HttpResponse			smali_classes2/fh31
+AccountSwitcher			smali_classes14/cs
+AccountSwitchAction			smali_classes4/av
+CoroutineDispatcher			smali_classes2/zdn
+# Members. The owner is a class alias above, or a real class name.
+# The switcher's Single of saved profiles, and the coroutine dispatcher its constructor stores last.
+AccountSwitcher.savedAccounts			k
+AccountSwitcher.dispatcher			l
+# A saved profile: username, two display strings (name and photo address, in no fixed order), last use.
+SavedAccount.username			a
+SavedAccount.nameOrPhoto1			b
+SavedAccount.nameOrPhoto2			c
+SavedAccount.lastUsed			f
+# A webgate request's URL field, and that URL's method building the real java.net.URI.
+HttpRequest.url			a
+HttpUrl.toUri			i
+# The static method that re-sends a request with an Authorization: Bearer header.
+BearerAuth.withBearer			b
+# google.protobuf.Empty's static parseFrom(byte[]).
+Empty.parseFrom			q
+# SpotifyMainActivity's own route to the real setRequestedOrientation, which it otherwise overrides to do nothing.
+SpotifyMainActivity.setOrientation			r

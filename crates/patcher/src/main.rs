@@ -5,6 +5,7 @@ mod edits;
 mod helpers;
 mod input;
 mod manifest;
+mod names;
 mod patch;
 mod resources;
 mod source;

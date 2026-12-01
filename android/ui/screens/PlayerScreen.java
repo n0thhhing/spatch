@@ -860,7 +860,7 @@ final class PlayerScreen {
         // real one (refs/notes/symbols.md, 9.2.0.2053); anywhere else, the plain call works.
         if ("com.spotify.music.SpotifyMainActivity".equals(ui.activity.getClass().getName())) {
             try {
-                java.lang.reflect.Method own = ui.activity.getClass().getMethod("r", int.class);
+                java.lang.reflect.Method own = ui.activity.getClass().getMethod("S_SpotifyMainActivity.setOrientation", int.class);
                 own.invoke(ui.activity, orientation);
                 return;
             } catch (ReflectiveOperationException | RuntimeException e) {

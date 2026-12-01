@@ -35,11 +35,11 @@ public final class WebAuth {
     // Logs the first hit and the first few misses: startup sends several unrelated webgate requests
     // before any song details are asked for, so a plain first-N window never reaches the real one.
     private static boolean match(Object request) throws ReflectiveOperationException {
-        if (urlField == null) urlField = request.getClass().getField("a");
+        if (urlField == null) urlField = request.getClass().getField("S_HttpRequest.url");
         Object url = urlField.get(request);
         String path = null;
         if (url != null) {
-            if (pathMethod == null) pathMethod = url.getClass().getMethod("i");
+            if (pathMethod == null) pathMethod = url.getClass().getMethod("S_HttpUrl.toUri");
             Object uri = pathMethod.invoke(url);
             path = uri instanceof URI ? ((URI) uri).getPath() : null;
         }
