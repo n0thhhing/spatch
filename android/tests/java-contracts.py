@@ -216,7 +216,6 @@ public class CallFallbackCheck {
 }""",
     'spatch/CatalogRequestCheck.java': """package spatch;
 import java.util.*;
-import com.spotify.extendedmetadata.proto.BatchedExtensionResponse;
 import com.spotify.playlist4.proto.Playlist4ApiProto;
 import com.spotify.searchview.proto.MainViewResponse;
 import io.reactivex.rxjava3.core.Single;
@@ -225,7 +224,6 @@ public class CatalogRequestCheck {
     public static class Api implements SpotifyWeb {
         Map<String,String> last;
         public Single<Playlist4ApiProto.SelectedListContent> playlist(String playlistId) { throw new UnsupportedOperationException(); }
-        public Single<BatchedExtensionResponse> extendedMetadata(com.google.protobuf.Empty request) { throw new UnsupportedOperationException(); }
         public Single<com.spotify.lyrics.serviceretrofit.proto.v3.LyricsWrapperResponse> lyrics(String trackId) { throw new UnsupportedOperationException(); }
         @SuppressWarnings("unchecked")
         public Single<MainViewResponse> search(Map<String,String> params, Map<String,String> headers) {

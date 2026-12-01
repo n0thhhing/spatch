@@ -269,10 +269,6 @@ public final class CoreBridge implements Transport {
         }
     }
 
-    private static com.google.protobuf.Empty carrier(byte[] request) throws ReflectiveOperationException {
-        return (com.google.protobuf.Empty) com.google.protobuf.Empty.class.getMethod("S_Empty.parseFrom", byte[].class).invoke(null, (Object) request);
-    }
-
     private static byte[] bytes(Object message) throws ReflectiveOperationException {
         return (byte[]) message.getClass().getMethod("toByteArray").invoke(message);
     }
@@ -286,17 +282,9 @@ public final class CoreBridge implements Transport {
         }
     }
 
-    /**
-     * Spotify's extended-metadata service (what the core itself calls): `request` is a serialized
-     * spotify.extendedmetadata.BatchedEntityRequest, the reply a BatchedExtensionResponse. The app has no Java class for
-     * the request, so its bytes ride in a google.protobuf.Empty: protobuf keeps fields it doesn't know and writes them back.
-     */
+    /** Spotify's extended-metadata service (what the core itself calls); see PublicTrackMetadata.extendedMetadata. */
     public static byte[] extendedMetadata(byte[] request) throws Exception {
-        try {
-            return bytes(web().extendedMetadata(carrier(request)).timeout(15, TimeUnit.SECONDS).blockingGet());
-        } catch (RuntimeException failed) {
-            throw new IllegalStateException(httpDetail(failed), failed);
-        }
+        return PublicTrackMetadata.extendedMetadata(request);
     }
 
     /**

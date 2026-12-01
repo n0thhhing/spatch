@@ -435,7 +435,7 @@ mod tests {
             let out = crate::names::rewrite(&crate::names::retrofit(src)).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert!(!out.contains("\"S_"), "{name}: unresolved alias string");
             if src.contains("import spatch.Http.") {
-                assert!(!["@GET", "@POST", "@Headers", "@Path(", "@Body", "@QueryMap", "@HeaderMap"].iter().any(|a| out.contains(a)), "{name}");
+                assert!(!["@GET", "@Headers", "@Path(", "@QueryMap", "@HeaderMap"].iter().any(|a| out.contains(a)), "{name}");
             }
         }
         let web = HELPERS.iter().find(|(n, _)| *n == "SpotifyWeb").unwrap().1;

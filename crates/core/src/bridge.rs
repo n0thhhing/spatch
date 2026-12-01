@@ -136,7 +136,8 @@ pub fn playlist_contents(id: &str) -> Result<Vec<u8>, String> {
     })
 }
 
-/// Spotify's extended-metadata service over the app's web connection: BatchedEntityRequest in, BatchedExtensionResponse out.
+/// Spotify's extended-metadata service, asked directly with an anonymous web-player session: BatchedEntityRequest in,
+/// BatchedExtensionResponse out.
 pub fn extended_metadata(request: &[u8]) -> Result<Vec<u8>, String> {
     call_java_bytes(|env, class| {
         let body = env.byte_array_from_slice(request)?;

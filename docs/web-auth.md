@@ -1,6 +1,6 @@
 # Web-player auth for extended metadata
 
-Status: implemented, unverified on device
+Status: direct call implemented (replaces the webgate bearer swap), unverified on device
 Scope: song details only. Playback is untouched and already working.
 
 ## Symptom
@@ -50,44 +50,21 @@ swap on one path rather than a new transport, body builder or response decoder.
 
 ## Design
 
-Replace the `Authorization` value for requests whose path contains `extended-metadata`, and nothing
-else. Every other webgate request keeps the app's token. Any failure returns the original token, so
-the app degrades to today's behaviour instead of breaking.
+`CoreBridge.extendedMetadata` no longer goes through Spotify's webgate. `PublicTrackMetadata.extendedMetadata`
+POSTs the core's `BatchedEntityRequest` bytes to
+`https://spclient.wg.spotify.com/extended-metadata/v0/extended-metadata` itself, with:
 
-Rejected alternatives:
+- `Authorization: Bearer <anonymous embed token>`, the same session the public song lookup uses;
+- `client-token: <web-player client-token>`, minted once from `clienttoken.spotify.com/v1/clienttoken` with the
+  Web Player's client id (`js_sdk_data`) and kept for the granted lifetime (about two weeks);
+- `Content-Type` and `Accept` of `application/x-protobuf`, redirects disabled.
 
-- Relabelling the app token as WebPlayer — insufficient, the token itself is the gate (C, D).
-- A separate HTTP client for metadata — re-implements body encoding, retries and the etag cache.
-- Patching `PublicTrackMetadata` — it already works and is the fallback, not the target.
+The `client-token` is required on this direct route: without it the service answers 401 (checked from a Mac on
+2026-11-30 with `engine/probe.py`; with it, TRACK_V4 returns 200). The earlier conclusion that `client-token` is
+irrelevant held only because Spotify's webgate attached the app's own.
 
-## Hook site
-
-`Lp/w7m1;->b(Lp/hy01;Lp/a631;Ljava/lang/String;Lp/fh31;)Lp/fh31;` is static, has `.locals 2`, and
-already holds the request in `p1` and the token in `p2`. The insert needs no register renumbering and
-no `.registers` change:
-
-    .method public static b(Lp/hy01;Lp/a631;Ljava/lang/String;Lp/fh31;)Lp/fh31;
-        .locals 2
-
-        invoke-static {p1, p2}, Lspatch/WebAuth;->auth(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;
-
-        move-result-object p2
-
-Both suspend call sites (`:395`, `:479`) route through `b`, so one anchor covers the interceptor.
-
-## Helper
-
-`android/ui/bridge/WebAuth.java`, registered in `crates/patcher/src/helpers.rs`, compiled into `classes16.dex`.
-
-- Matches the path by reflection on `Lp/a631;->a` (`Lp/bf70`) and its `i()` method, which rebuilds
-  a real `java.net.URI` via `g()`. `bf70.toString()` only returns field `i` directly, one raw
-  component, not the assembled URL, so the matcher reads `i().getPath()` instead.
-- Logs the first `hit <path>` and the first 6 `miss <path>` lines, not every call: startup sends
-  several unrelated webgate requests (messaging, notifications) before song details are asked for,
-  so a plain first-N window fills with misses and never reaches the real request.
-- Reuses `PublicTrackMetadata.anonymousToken()` (made package-visible and `synchronized`, since it
-  is now called from two entry points) for the bearer, rather than minting a second session.
-- Returns the caller's token on any throwable.
+This removed the smali edit on Spotify's bearer interceptor (`w7m1.b`), `WebAuth.java`, the reflective URL
+matching, the `google.protobuf.Empty` carrier and every alias that existed only for them.
 
 ## Why the embed token rather than `sp_dc`
 
@@ -99,12 +76,9 @@ proven reachable from this app. It also removes the need for any user-facing con
 
 | Failure | Effect |
 | --- | --- |
-| Embed endpoint down or slow | Returns app token; batch 502s as today |
-| Path matcher misses | Returns app token; batch 502s as today |
-| Token expired mid-batch | One 502, refreshed on the next call |
+| Embed or client-token endpoint down | The call fails; the core reports it and `PublicTrackMetadata`'s lookup still fills rows |
+| Token expired mid-batch | One 401, the token is refreshed and the request sent once more |
 | Anonymous token, private or unreleased track | Possible blank row; not yet measured |
-
-The 502 is never worse than the status quo, and `PublicTrackMetadata` continues to run underneath.
 
 ## Scope
 
@@ -117,21 +91,13 @@ against the account rather than the client.
 
 ## Verification
 
-    adb logcat -c; adb logcat -s Spatch:I SpatchBridge:I SpatchBridge:W
+    adb logcat -s Spatch:I SpatchBridge:W
 
-Expect one `hit extended-metadata/v0/extended-metadata` line (after up to 6 unrelated `miss` lines), no
-`SpatchBridge` warning, and the Rust side's `Song details from extended metadata` denominator
-dropping to zero refused.
-
-Falsifiers to check first:
-
-- A `miss` logged for a metadata row means the path read is wrong, not that the token is bad.
-  Distinguish the two before touching the token.
-- A nonzero refusal count alongside `hit` and no `SpatchBridge` warning means the anonymous token
-  is not sufficient and the flow needs a real web-player session.
+Expect the Rust side's `Song details from extended metadata` line to report no refusals. A failure carries the
+host and status (`spclient.wg.spotify.com HTTP 401`, `clienttoken.spotify.com HTTP 400`), which says which
+token to look at.
 
 ## Open questions
 
 - Whether the anonymous session returns data for every track or only public ones.
-- Whether the app's etag cache behaves correctly across a token swap.
 - Whether the embed endpoint's response shape is stable enough to rely on.

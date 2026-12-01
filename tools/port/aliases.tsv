@@ -223,18 +223,12 @@ ArtistLikedSongsRow		smali_classes4/xto1
 EncoreText	-	smali_classes4/uwo1
 EncoreTrackRow	-	smali_classes4/kto1
 Get			smali_classes2/x740
-Post			smali_classes2/ngr0
 Headers			smali_classes2/gf60
 Path			smali_classes2/brs0
-Body			smali_classes2/xmb
 QueryMap			smali_classes2/pjz0
 HeaderMap			smali_classes2/pc60
 RetrofitAssertion			smali/hv31
 AppWebgateAssertion			smali_classes7/yt20
-BearerAuth			smali/w7m1
-InterceptorChain			smali_classes2/hy01
-HttpRequest			smali_classes2/a631
-HttpResponse			smali_classes2/fh31
 AccountSwitcher			smali_classes14/cs
 AccountSwitchAction			smali_classes4/av
 CoroutineDispatcher			smali_classes2/zdn
@@ -247,12 +241,5 @@ SavedAccount.username			a
 SavedAccount.nameOrPhoto1			b
 SavedAccount.nameOrPhoto2			c
 SavedAccount.lastUsed			f
-# A webgate request's URL field, and that URL's method building the real java.net.URI.
-HttpRequest.url			a
-HttpUrl.toUri			i
-# The static method that re-sends a request with an Authorization: Bearer header.
-BearerAuth.withBearer			b
-# google.protobuf.Empty's static parseFrom(byte[]).
-Empty.parseFrom			q
 # SpotifyMainActivity's own route to the real setRequestedOrientation, which it otherwise overrides to do nothing.
 SpotifyMainActivity.setOrientation			r

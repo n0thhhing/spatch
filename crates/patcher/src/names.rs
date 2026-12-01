@@ -87,12 +87,10 @@ pub fn rewrite(text: &str) -> Result<String> {
 }
 
 /// Spatch's Retrofit annotations (android/ui/bridge/Http.java) and the alias of Spotify's class for each.
-const RETROFIT: [(&str, &str); 7] = [
+const RETROFIT: [(&str, &str); 5] = [
     ("GET", "Get"),
-    ("POST", "Post"),
     ("Headers", "Headers"),
     ("Path", "Path"),
-    ("Body", "Body"),
     ("QueryMap", "QueryMap"),
     ("HeaderMap", "HeaderMap"),
 ];

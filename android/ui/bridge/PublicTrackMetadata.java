@@ -18,15 +18,24 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Catalog details from Spotify's anonymous embed session. Playlist membership still comes from the account. */
+/**
+ * Catalog details from Spotify's anonymous embed session: public song lookups, and the extended-metadata service the
+ * core asks for song, album and artist details. Playlist membership still comes from the account.
+ */
 final class PublicTrackMetadata {
     private static final String TOKEN_URL = "https://open.spotify.com/embed/api/token";
+    private static final String CLIENT_TOKEN_URL = "https://clienttoken.spotify.com/v1/clienttoken";
+    private static final String METADATA_URL = "https://spclient.wg.spotify.com/extended-metadata/v0/extended-metadata";
+    // The Web Player's public client id and a version it ships; the client-token service grants these a token
+    // without device attestation, which it does not do for the Android client.
+    private static final String WEB_CLIENT_ID = "d8a5ed958d274c2e8ee717e6a4b0971d";
+    private static final String WEB_CLIENT_VERSION = "1.2.52.442.g0c6b3a5f";
     private static final String LOOKUP_URL = "https://api-partner.spotify.com/pathfinder/v1/query";
     // Spotify Web Player's persisted lookupEntities query used by its track decorator.
     private static final String QUERY = "f952da037440f694cc6925b9e3f649d39077a744c4db7dfba01cb883723f4f77";
     private static final LruCache<String, String[]> TRACKS = new LruCache<>(4096);
-    private static String token;
-    private static long expiresAt, retryAt;
+    private static String token, clientToken;
+    private static long expiresAt, clientTokenExpiresAt, retryAt;
 
     public static synchronized byte[] lookup(byte[] packedUris) {
         String[] uris = PackedStrings.unpackStrings(packedUris);
@@ -69,7 +78,53 @@ final class PublicTrackMetadata {
         return PackedStrings.packStrings(found.toArray(new String[0]));
     }
 
-    // synchronized: lookup() already serializes on this monitor, and WebAuth calls this directly.
+    /**
+     * Spotify's extended-metadata service: `request` is a serialized BatchedEntityRequest, the reply a
+     * BatchedExtensionResponse. It wants a web-player session, not the app's account token, so it is asked directly with
+     * the anonymous embed token and a web-player client-token. Not synchronized: only the token reads are.
+     */
+    static byte[] extendedMetadata(byte[] request) throws IOException, JSONException {
+        byte[] reply = send(METADATA_URL, request, "application/x-protobuf", anonymousToken(), clientToken(), 15_000);
+        if (reply == null) {
+            forgetToken();
+            reply = send(METADATA_URL, request, "application/x-protobuf", anonymousToken(), clientToken(), 15_000);
+        }
+        if (reply == null) throw new IOException("extended-metadata HTTP 401");
+        return reply;
+    }
+
+    private static synchronized void forgetToken() {
+        token = null;
+    }
+
+    /** A web-player client-token, kept for the lifetime the service grants (about two weeks). */
+    static synchronized String clientToken() throws IOException, JSONException {
+        long now = System.currentTimeMillis();
+        if (clientToken != null && clientTokenExpiresAt > now + 60_000) return clientToken;
+        byte[] id = new byte[16];
+        new java.security.SecureRandom().nextBytes(id);
+        StringBuilder deviceId = new StringBuilder();
+        for (byte b : id) deviceId.append(String.format("%02x", b));
+        JSONObject request = new JSONObject().put("client_data", new JSONObject()
+            .put("client_version", WEB_CLIENT_VERSION)
+            .put("client_id", WEB_CLIENT_ID)
+            .put("js_sdk_data", new JSONObject()
+                .put("device_brand", "unknown")
+                .put("device_model", "unknown")
+                .put("os", "macos")
+                .put("os_version", "10.15.7")
+                .put("device_id", deviceId.toString())
+                .put("device_type", "computer")));
+        JSONObject granted = getJson(CLIENT_TOKEN_URL, request, null);
+        granted = granted == null ? null : granted.optJSONObject("granted_token");
+        String value = granted == null ? "" : field(granted, "token");
+        if (value.isEmpty()) throw new IOException("no client-token granted");
+        long lifetime = granted.optLong("expires_after_seconds", 3600);
+        clientTokenExpiresAt = now + lifetime * 1000;
+        return clientToken = value;
+    }
+
+    // synchronized: lookup() already serializes on this monitor, and extendedMetadata calls this from other threads.
     static synchronized String anonymousToken() throws IOException, JSONException {
         long now = System.currentTimeMillis();
         if (token != null && expiresAt > now + 30_000) return token;
@@ -91,33 +146,41 @@ final class PublicTrackMetadata {
 
     /** Null is returned only for a 401, so lookup can refresh an expired token once. */
     private static JSONObject getJson(String url, JSONObject body, String access) throws IOException, JSONException {
+        byte[] bytes = body == null ? null : body.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] reply = send(url, bytes, "application/json", access, null, 4_000);
+        return reply == null ? null : new JSONObject(new String(reply, StandardCharsets.UTF_8));
+    }
+
+    /** One request with redirects disabled: GET without a body, else POST. Null is returned only for a 401. */
+    private static byte[] send(String url, byte[] body, String type, String access, String client, int readTimeout) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(4_000);
-        connection.setReadTimeout(4_000);
+        connection.setReadTimeout(readTimeout);
         try {
+            if (access != null) connection.setRequestProperty("Authorization", "Bearer " + access);
+            if (client != null) connection.setRequestProperty("client-token", client);
             if (body != null) {
                 connection.setRequestMethod("POST");
-                connection.setRequestProperty("Authorization", "Bearer " + access);
-                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setRequestProperty("Content-Type", type);
+                connection.setRequestProperty("Accept", type);
                 connection.setDoOutput(true);
-                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                connection.setFixedLengthStreamingMode(bytes.length);
+                connection.setFixedLengthStreamingMode(body.length);
                 try (OutputStream output = connection.getOutputStream()) {
-                    output.write(bytes);
+                    output.write(body);
                 }
             }
             int status = connection.getResponseCode();
             if (status == 401) return null;
-            if (status != 200) throw new IOException("catalog HTTP " + status);
+            if (status != 200) throw new IOException(connection.getURL().getHost() + " HTTP " + status);
             try (InputStream input = connection.getInputStream();
                  ByteArrayOutputStream response = new ByteArrayOutputStream()) {
                 byte[] bytes = new byte[8192];
                 for (int count; (count = input.read(bytes)) != -1;) {
-                    if (response.size() + count > 1024 * 1024) throw new IOException("catalog response too large");
+                    if (response.size() + count > 8 * 1024 * 1024) throw new IOException("catalog response too large");
                     response.write(bytes, 0, count);
                 }
-                return new JSONObject(response.toString("UTF-8"));
+                return response.toByteArray();
             }
         } finally {
             connection.disconnect();

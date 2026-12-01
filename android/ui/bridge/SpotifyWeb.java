@@ -1,6 +1,5 @@
 package spatch;
 
-import com.spotify.extendedmetadata.proto.BatchedExtensionResponse;
 import com.spotify.playlist4.proto.Playlist4ApiProto;
 import com.spotify.searchview.proto.MainViewResponse;
 import io.reactivex.rxjava3.core.Single;
@@ -18,10 +17,6 @@ public interface SpotifyWeb {
     @Headers("Accept: application/protobuf")
     Single<Playlist4ApiProto.SelectedListContent> playlist(@Path("playlist_id") String playlistId);
 
-    /** Song, album and artist details: the service the core itself asks (BatchedEntityRequest in, BatchedExtensionResponse out). */
-    @POST("extended-metadata/v0/extended-metadata")
-    @Headers({ "Accept: application/protobuf", "Content-Type: application/protobuf" })
-    Single<BatchedExtensionResponse> extendedMetadata(@Body com.google.protobuf.Empty request);
 
     /** A song's (time-synced) lyrics: color-lyrics v3, as the lyrics screen asks. */
     @GET("color-lyrics/v3/track/{trackId}")
