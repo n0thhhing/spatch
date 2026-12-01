@@ -30,6 +30,7 @@ import com.spotify.prefs.prefsimpl.NativePrefs;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 
 final class Login5Probe {
@@ -69,11 +70,12 @@ final class Login5Probe {
             try {
                 NativeCredentialsStorage credentials = onCore(thread, () -> PrefsCredentialsStorage.create(prefs, deviceId));
                 try {
-                    String challenge = probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
-                    if (backend.requests() != 2) {
-                        throw new IllegalStateException("Expected two mock Login5 requests, saw " + backend.requests());
+                    String result = probeScope(thread, router, files, analytics, config, traffic, credentials, connectivity);
+                    runOnCore(thread, () -> requireEmpty(credentials));
+                    if (backend.requests() != 3) {
+                        throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
                     }
-                    return challenge;
+                    return result;
                 } finally {
                     runOnCore(thread, credentials::destroy);
                 }
@@ -135,17 +137,20 @@ final class Login5Probe {
             verifyChallenge(challenge);
             byte[] challengeContext = ProbeProto.bytes(challenge, 1);
             runOnCore(thread, () -> requireEmpty(credentials));
-            probeWrongCode(thread, transport, challengeContext);
+            submitCode(thread, transport, challengeContext, MockLogin5Backend.WRONG_CODE);
             byte[] retry = ProbeProto.onlyMessage(exchange.awaitFollowup(), 3);
             verifyChallenge(retry);
             if (ProbeProto.number(ProbeProto.bytes(retry, 2), 6) != 1) {
                 throw new IllegalStateException("Orbit did not advance the email-code retry count");
             }
+            runOnCore(thread, () -> requireEmpty(credentials));
+            submitCode(thread, transport, ProbeProto.bytes(retry, 1), MockLogin5Backend.ACCEPTED_CODE);
+            verifySuccess(exchange.awaitCompletion());
         } finally {
             runOnCore(thread, exchange::close);
         }
         runOnCore(thread, () -> requireEmpty(credentials));
-        return "Login5 returned a six-digit email-code challenge and retry 1 after rejection. Credential storage is empty.";
+        return "Login5 returned success after retry 1. Credential storage is empty.";
     }
 
     private static void verifyChallenge(byte[] challenge) throws IOException {
@@ -158,17 +163,26 @@ final class Login5Probe {
         }
     }
 
-    private static void probeWrongCode(NativeTimerManagerThreadImpl thread, NativeTransport transport,
-            byte[] challengeContext) throws Exception {
+    private static void submitCode(NativeTimerManagerThreadImpl thread, NativeTransport transport,
+            byte[] challengeContext, String code) throws Exception {
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         ProbeProto.bytes(request, 1, challengeContext);
-        ProbeProto.bytes(request, 2, MockLogin5Backend.WRONG_CODE.getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(request, 2, code.getBytes(StandardCharsets.UTF_8));
         ProbeReplies acknowledgment = new ProbeReplies();
         try {
             runOnCore(thread, () -> transport.request(acknowledgment, SERVICE, PROCEED, request.toByteArray()));
             ProbeProto.onlyMessage(acknowledgment.await(), 1);
         } finally {
             runOnCore(thread, acknowledgment::close);
+        }
+    }
+
+    private static void verifySuccess(byte[] reply) throws IOException {
+        byte[] success = ProbeProto.onlyMessage(reply, 1);
+        byte[] accessToken = ProbeProto.bytes(ProbeProto.bytes(success, 2), 1);
+        if (!Arrays.equals(ProbeProto.bytes(success, 1), MockLogin5Backend.USERNAME.getBytes(StandardCharsets.UTF_8))
+                || !Arrays.equals(accessToken, MockLogin5Backend.ACCESS_TOKEN.getBytes(StandardCharsets.UTF_8))) {
+            throw new IllegalStateException("Orbit returned success with an unexpected fixture identity");
         }
     }
 

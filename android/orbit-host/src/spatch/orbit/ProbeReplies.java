@@ -11,6 +11,7 @@ import java.util.concurrent.TimeoutException;
 final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoCloseable {
     private final CompletableFuture<byte[]> reply = new CompletableFuture<>();
     private final CompletableFuture<byte[]> followup = new CompletableFuture<>();
+    private final CompletableFuture<byte[]> completion = new CompletableFuture<>();
     private Cancellable cancellable;
     private boolean closed;
 
@@ -18,10 +19,12 @@ final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoClosea
     public void onNext(Object value) {
         if (value instanceof byte[]) {
             byte[] bytes = ((byte[]) value).clone();
-            if (!reply.complete(bytes)) followup.complete(bytes);
+            if (!reply.complete(bytes) && !followup.complete(bytes)) completion.complete(bytes);
         } else {
             IllegalStateException error = new IllegalStateException("Orbit delivered a non-byte response");
-            if (!reply.completeExceptionally(error)) followup.completeExceptionally(error);
+            if (!reply.completeExceptionally(error) && !followup.completeExceptionally(error)) {
+                completion.completeExceptionally(error);
+            }
         }
     }
 
@@ -48,6 +51,10 @@ final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoClosea
         return followup.get(5, TimeUnit.SECONDS);
     }
 
+    byte[] awaitCompletion() throws InterruptedException, ExecutionException, TimeoutException {
+        return completion.get(5, TimeUnit.SECONDS);
+    }
+
     @Override
     public void close() {
         Cancellable dispose;
@@ -58,6 +65,7 @@ final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoClosea
         }
         reply.cancel(false);
         followup.cancel(false);
+        completion.cancel(false);
         if (dispose != null) dispose.cancel();
     }
 }

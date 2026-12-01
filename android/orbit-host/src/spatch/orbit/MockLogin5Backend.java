@@ -11,6 +11,9 @@ final class MockLogin5Backend {
     static final String EMAIL = "orbit-probe@example.invalid";
     static final int CODE_LENGTH = 6;
     static final String WRONG_CODE = "000000";
+    static final String ACCEPTED_CODE = "123456";
+    static final String USERNAME = "orbit-mock-user";
+    static final String ACCESS_TOKEN = "orbit-fixture-access-token";
     private static final byte[] LOGIN_CONTEXT = "orbit-mock-login-context".getBytes(StandardCharsets.UTF_8);
     private static final byte[] INVALID_CODE_REPLY = {0x10, 1};
 
@@ -37,16 +40,21 @@ final class MockLogin5Backend {
                 Log.i("SpatchOrbit", "Mock Login5 v4 handled the host email request");
                 return challenge();
             }
-            if (requests == 1 && Arrays.equals(ProbeProto.bytes(request.body, 2), LOGIN_CONTEXT)) {
-                byte[] solution = ProbeProto.bytes(ProbeProto.bytes(request.body, 3), 1);
-                if (matches(ProbeProto.bytes(solution, 2), 1, WRONG_CODE)) {
+            if ((requests == 1 || requests == 2) && Arrays.equals(ProbeProto.bytes(request.body, 2), LOGIN_CONTEXT)) {
+                byte[] solution = ProbeProto.bytes(ProbeProto.bytes(ProbeProto.bytes(request.body, 3), 1), 2);
+                if (requests == 1 && matches(solution, 1, WRONG_CODE)) {
                     requests++;
                     Log.i("SpatchOrbit", "Mock Login5 v4 declined the synthetic code");
                     return INVALID_CODE_REPLY;
                 }
+                if (requests == 2 && matches(solution, 1, ACCEPTED_CODE)) {
+                    requests++;
+                    Log.i("SpatchOrbit", "Mock Login5 v4 accepted the synthetic code");
+                    return success();
+                }
             }
         } catch (IOException ignored) {
-            // Only the two fixture requests belong to this mock.
+            // The mock accepts only the fixture's request sequence.
         }
         Log.w("SpatchOrbit", "Mock Login5 refused a request outside the fixture");
         return null;
@@ -67,6 +75,18 @@ final class MockLogin5Backend {
         ByteArrayOutputStream response = new ByteArrayOutputStream();
         ProbeProto.bytes(response, 3, challenges.toByteArray());
         ProbeProto.bytes(response, 5, LOGIN_CONTEXT);
+        return response.toByteArray();
+    }
+
+    private static byte[] success() {
+        ByteArrayOutputStream login = new ByteArrayOutputStream();
+        ProbeProto.bytes(login, 1, USERNAME.getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(login, 2, ACCESS_TOKEN.getBytes(StandardCharsets.UTF_8));
+        ProbeProto.bytes(login, 3, "orbit-fixture-stored-credential".getBytes(StandardCharsets.UTF_8));
+        ProbeProto.number(login, 4, 60);
+
+        ByteArrayOutputStream response = new ByteArrayOutputStream();
+        ProbeProto.bytes(response, 1, login.toByteArray());
         return response.toByteArray();
     }
 
