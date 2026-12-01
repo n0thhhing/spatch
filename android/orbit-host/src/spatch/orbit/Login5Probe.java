@@ -25,6 +25,7 @@ import com.spotify.esperanto.esperanto.Transport;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import com.spotify.fileaccess.fileio.NativeFileIO;
 import com.spotify.prefs.prefsimpl.NativePrefs;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.UUID;
@@ -33,7 +34,7 @@ final class Login5Probe {
     private static final String SERVICE = "spotify.authentication.login5.impl.proto.Login5";
     private static final String METHOD = "authenticate";
     // AuthenticateResult.failure is field 2 and its enum reason is field 1.
-    private static final byte[] UNSUPPORTED_AUTHENTICATION_METHOD = {0x12, 2, 0x08, 5};
+    private static final byte[] HTTP_TRANSPORT_ERROR = {0x12, 2, 0x08, 4};
 
     private Login5Probe() {}
 
@@ -116,17 +117,43 @@ final class Login5Probe {
                 if (!(transport instanceof NativeTransport)) {
                     throw new IllegalStateException("Orbit did not provide a native Login5 transport");
                 }
-                ((NativeTransport) transport).subscribe(first, SERVICE, METHOD, new byte[0]);
+                ((NativeTransport) transport).subscribe(first, SERVICE, METHOD, emailRequest());
             });
             reply = first.await();
         } finally {
             runOnCore(thread, first::close);
         }
         runOnCore(thread, () -> requireEmpty(credentials));
-        if (!Arrays.equals(reply, UNSUPPORTED_AUTHENTICATION_METHOD)) {
-            throw new IllegalStateException("Login5 returned an unexpected reply to the credential-free request");
+        if (!Arrays.equals(reply, HTTP_TRANSPORT_ERROR)) {
+            throw new IllegalStateException("Login5 did not return httpTransportError for the offline email request");
         }
-        return "Login5 authenticate returned unsupportedAuthenticationMethod (5); credential storage is empty";
+        return "Login5 authenticate returned httpTransportError (4). Credential storage is empty.";
+    }
+
+    private static byte[] emailRequest() {
+        ByteArrayOutputStream email = new ByteArrayOutputStream();
+        writeField(email, 1, "orbit-probe@example.invalid".getBytes(StandardCharsets.UTF_8));
+
+        ByteArrayOutputStream credentials = new ByteArrayOutputStream();
+        writeField(credentials, 13, email.toByteArray());
+
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        writeField(request, 1, credentials.toByteArray());
+        writeField(request, 2, "spatch.orbit://login5".getBytes(StandardCharsets.UTF_8));
+        writeField(request, 3, "en-US".getBytes(StandardCharsets.UTF_8));
+        writeField(request, 5, UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        return request.toByteArray();
+    }
+
+    private static void writeField(ByteArrayOutputStream output, int number, byte[] value) {
+        output.write((number << 3) | 2);
+        int length = value.length;
+        while (length >= 0x80) {
+            output.write((length & 0x7f) | 0x80);
+            length >>>= 7;
+        }
+        output.write(length);
+        output.write(value, 0, value.length);
     }
 
     private static void requireEmpty(NativeCredentialsStorage credentials) {

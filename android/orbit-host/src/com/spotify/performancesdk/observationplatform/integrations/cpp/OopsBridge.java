@@ -16,12 +16,14 @@ public final class OopsBridge {
         return false;
     }
 
-    public static OopsCppCounter onCreateCounter(String arg0, String arg1) {
-        throw new UnsupportedOperationException("OopsBridge.onCreateCounter is unavailable in the Orbit load test");
+    public static OopsCppCounter onCreateCounter(String name, String description) {
+        return amount -> {
+            // The offline host does not publish performance metrics.
+        };
     }
 
-    public static OopsCppGauge onCreateGauge(String arg0, String arg1) {
-        throw new UnsupportedOperationException("OopsBridge.onCreateGauge is unavailable in the Orbit load test");
+    public static OopsCppGauge onCreateGauge(String name, String description) {
+        return value -> {};
     }
 
     public static OopsCppObservableCounter onCreateObservableCounter(String arg0, String arg1, long arg2) {
