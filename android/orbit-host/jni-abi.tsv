@@ -73,8 +73,6 @@ class	com/spotify/concurrency/asyncimpl/AndroidSystemTraceBridge
 	static-method	endAsyncSection	(Ljava/lang/String;I)V
 	static-method	setCounter	(Ljava/lang/String;J)V
 interface	com/spotify/connectivity/AnalyticsDelegate
-class	com/spotify/connectivity/ApplicationScopeConfiguration
-class	com/spotify/connectivity/AuthenticatedScopeConfiguration
 class	com/spotify/connectivity/ConnectionType
 	method	getValue	()I
 	static-method	connectionTypeOfValue	(I)Lcom/spotify/connectivity/ConnectionType;
@@ -247,7 +245,6 @@ class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorImpl
 	native	setContext	([B)Z
 interface	com/spotify/core/core/NativeApplicationScope
 interface	com/spotify/core/corefull/NativeFullAuthenticatedScope
-class	com/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration
 class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 	field	nThis	J
 	method	<init>	()V
