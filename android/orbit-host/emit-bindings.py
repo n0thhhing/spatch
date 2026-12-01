@@ -25,7 +25,9 @@ def member(kind, name, descriptor, class_kind, class_name):
         raise ValueError(f"Invalid method descriptor {descriptor}")
     args = ", ".join(f"{java_type(param)} arg{i}" for i, param in enumerate(types))
     if name == "<init>":
-        signature = f"public {class_name}({args})"
+        # Orbit instantiates these native-handle wrappers via JNI NewObject, so the constructor must be a
+        # real (empty) body, not a throwing stub. The native side fills nThis.
+        return f"    public {class_name}({args}) {{}}"
     else:
         modifiers = {
             "method": "", "static-method": "static ", "native": "native ",
@@ -56,11 +58,14 @@ def main():
     for owner, (kind, members) in classes.items():
         package, name = owner.rsplit("/", 1)
         modifiers = "final " if kind == "class" else ""
-        contents = "\n\n".join(member(*row, kind, name) for row in members)
+        interfaces = [row[1].replace("/", ".") for row in members if row[0] == "implements"]
+        body = [row for row in members if row[0] != "implements"]
+        implements = f" implements {', '.join(interfaces)}" if interfaces else ""
+        contents = "\n\n".join(member(*row, kind, name) for row in body)
         path = output / (owner + ".java")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(f"package {package.replace('/', '.')};\n\n"
-                        f"public {modifiers}{kind} {name} {{\n{contents}\n}}\n")
+                        f"public {modifiers}{kind} {name}{implements} {{\n{contents}\n}}\n")
 
 
 if __name__ == "__main__":

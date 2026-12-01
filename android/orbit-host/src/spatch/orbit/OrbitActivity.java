@@ -18,18 +18,25 @@ public final class OrbitActivity extends Activity {
         content.addView(status);
         setContentView(content);
 
+        String deviceId = getIntent() == null ? null : getIntent().getStringExtra("deviceId");
         status.setText("Starting Orbit…");
-        new Thread(() -> probe(status), "Orbit bootstrap").start();
+        new Thread(() -> probe(status, deviceId), "Orbit bootstrap").start();
     }
 
-    private void probe(TextView status) {
+    private void probe(TextView status, String deviceId) {
         try {
             System.loadLibrary("orbit-jni-spotify");
             Log.i(TAG, "Orbit JNI loaded");
-            String result = OrbitBoot.probe(getApplicationContext());
-            Log.i(TAG, "Orbit Esperanto reply verified. " + result);
-            show(status, "Orbit Esperanto reply verified\n\n" + result);
-        } catch (Exception | LinkageError error) {
+            if (deviceId != null && !deviceId.isEmpty()) {
+                String result = AuthProbe.run(getApplicationContext(), deviceId);
+                Log.i(TAG, "Orbit auth probe. " + result);
+                show(status, "Orbit authenticated probe\n\n" + result);
+            } else {
+                String result = OrbitBoot.probe(getApplicationContext());
+                Log.i(TAG, "Orbit Esperanto reply verified. " + result);
+                show(status, "Orbit Esperanto reply verified\n\n" + result);
+            }
+        } catch (Throwable error) {
             Log.e(TAG, "Orbit bootstrap failed", error);
             show(status, "Orbit bootstrap failed\n\n" + error);
         }

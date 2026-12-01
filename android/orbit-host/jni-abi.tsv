@@ -109,6 +109,7 @@ class	com/spotify/connectivity/NativeAuthenticatedScope
 interface	com/spotify/connectivity/NativeAuthenticatedScopeAPI
 	method	getNThis	()J
 class	com/spotify/connectivity/NativeConnectionTypeProvider
+	implements	com/spotify/connectivity/ConnectionTypeProvider
 	field	nThis	J
 	method	<init>	()V
 	native	addObserver	(Lcom/spotify/connectivity/ConnectionTypeProvider$Observer;)V
@@ -121,6 +122,7 @@ class	com/spotify/connectivity/NativeConnectionTypeProviderObserver
 	native	connectionTypeChanged	(Lcom/spotify/connectivity/ConnectionType;Lcom/spotify/connectivity/ConnectionType;)V
 	native	destroy	()V
 class	com/spotify/connectivity/NativeConnectivityPolicyProvider
+	implements	com/spotify/connectivity/ConnectivityPolicyProvider
 	field	nThis	J
 	method	<init>	()V
 	native	addObserver	(Lcom/spotify/connectivity/ConnectivityPolicyProvider$Observer;)V
@@ -155,6 +157,7 @@ class	com/spotify/connectivity/auth/CredentialsStorage$StoredCredentialsAndUsern
 	method	<init>	(Lcom/spotify/authentication/credentials/SerializableCredentials;Ljava/lang/String;Z)V
 interface	com/spotify/connectivity/auth/LoginControllerDelegate
 class	com/spotify/connectivity/auth/NativeCredentialsStorage
+	implements	com/spotify/connectivity/auth/CredentialsStorage
 	field	nThis	J
 	method	<init>	()V
 	native	deleteStoredCredentials	()V
@@ -222,12 +225,6 @@ class	com/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl
 	static-native	createForKids	(Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/auth/NativeSessionAPI;Lcom/spotify/connectivity/NativeApplicationScopeAPI;)Lcom/spotify/connectivity/pubsubsetupv2impl/NativePubSubSetupV2Impl;
 interface	com/spotify/connectivity/trafficsetup/NativeTrafficSetup
 	method	getNThis	()J
-class	com/spotify/connectivity/trafficsetupimpl/NativeTrafficSetupImpl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	getCoroutineTransport	()Lcom/spotify/esperanto/esperanto/CoroutineTransport;
-	static-native	create	()Lcom/spotify/connectivity/trafficsetupimpl/NativeTrafficSetupImpl;
 interface	com/spotify/contentdelivery/mediaprocessing/CreateProcessorResult
 interface	com/spotify/contentdelivery/mediaprocessing/NativeMediaProcessorFactory
 class	com/spotify/contentdelivery/mediaprocessing/ProcessingMode
@@ -326,13 +323,6 @@ class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
 	method	<init>	()V
 	native	destroy	()V
 	native	internalCancel	()V
-class	com/spotify/esperanto/esperantoimpl/NativeCoroutineTransport
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	nativeCallSync	(Ljava/lang/String;Ljava/lang/String;[B)[B
-	native	startNativeSingle	(Ljava/lang/String;Ljava/lang/String;[BLcom/spotify/esperanto/esperantoimpl/SingleCallback;)V
-	native	startNativeStream	(Ljava/lang/String;Ljava/lang/String;[BLcom/spotify/esperanto/esperantoimpl/StreamCallback;)V
 class	com/spotify/esperanto/esperantoimpl/NativeObserver
 	field	nThis	J
 	method	<init>	()V
