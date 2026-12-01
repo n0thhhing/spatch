@@ -75,20 +75,10 @@ class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl
 	native	write	(Ljava/nio/ByteBuffer;II)Z
 interface	com/spotify/concurrency/async/NativeTimerManagerThread
 	method	getNThis	()J
-class	com/spotify/concurrency/asyncimpl/AndroidSystemTraceBridge
-	static-method	beginAsyncSection	(Ljava/lang/String;I)V
-	static-method	endAsyncSection	(Ljava/lang/String;I)V
-	static-method	setCounter	(Ljava/lang/String;J)V
 interface	com/spotify/connectivity/AnalyticsDelegate
-class	com/spotify/connectivity/ConnectionType
-	method	getValue	()I
-	static-method	connectionTypeOfValue	(I)Lcom/spotify/connectivity/ConnectionType;
 interface	com/spotify/connectivity/ConnectionTypeProvider
 interface	com/spotify/connectivity/ConnectionTypeProvider$Observer
 	method	connectionTypeChanged	(Lcom/spotify/connectivity/ConnectionType;Lcom/spotify/connectivity/ConnectionType;)V
-class	com/spotify/connectivity/ConnectivityPolicy
-	method	getValue	()I
-	static-method	connectivityPolicyOfValue	(I)Lcom/spotify/connectivity/ConnectivityPolicy;
 interface	com/spotify/connectivity/ConnectivityPolicyProvider
 interface	com/spotify/connectivity/ConnectivityPolicyProvider$Observer
 	method	connectivityPolicyChanged	(Lcom/spotify/connectivity/ConnectivityPolicy;Lcom/spotify/connectivity/ConnectivityPolicy;)V
@@ -260,6 +250,7 @@ class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorImpl
 	native	processSample	(Ljava/nio/ByteBuffer;II[I[III[BZZ)I
 	native	setContext	([B)Z
 interface	com/spotify/core/core/NativeApplicationScope
+	method	getNThis	()J
 interface	com/spotify/core/corefull/NativeFullAuthenticatedScope
 	method	getNThis	()J
 class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
@@ -355,9 +346,6 @@ interface	com/spotify/fileaccess/fileio/NativeFileIO
 	method	getNThis	()J
 class	com/spotify/jvm/jni/NativeCrashDiagnostics
 	static-native	crash	()V
-class	com/spotify/jvm/jni/NativeHelpers
-	static-method	byteArrayToMap	([B)Ljava/util/Map;
-	static-method	mapToByteArray	(Ljava/util/Map;)[B
 class	com/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate
 	field	nThis	J
 	method	<init>	()V
@@ -367,14 +355,11 @@ class	com/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate
 class	com/spotify/logging/logging/Logging
 	static-native	deinitLogging	()V
 	static-native	initLogging	(Z)V
-class	com/spotify/native_crypto/NativeCryptoProvider
 class	com/spotify/offline/NativeForegroundObserver
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
 	native	onForeground	(Z)V
-class	com/spotify/offline/NativeForegroundProvider
-class	com/spotify/offline/NativeOfflinePluginRegistry
 class	com/spotify/performancesdk/observationplatform/impl/SeqlockNative
 	static-native	loadSequenceAcquire	(J)I
 	static-native	storeSequenceRelease	(JI)V
@@ -401,8 +386,6 @@ class	com/spotify/platform/os/CpuFeatures
 	static-native	getCpuFeatures	()J
 class	com/spotify/platform/os/SteadyClock
 	static-native	getTimeSinceEpochMs	()J
-class	com/spotify/playtelemetry/playbackoopsinstrumentationimpl/PlaybackOopsBridge
-	static-method	onPlaybackInstrumentationEvent	(IIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 interface	com/spotify/prefs/prefs/Prefs
 interface	com/spotify/remoteconfig/NativeRemoteConfig
 	method	getNThis	()J

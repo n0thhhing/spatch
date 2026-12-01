@@ -142,7 +142,7 @@ final class AuthProbe {
             // The websocket transport never connects yet, so the dealer stays offline; the scope should still build.
             android.util.Log.i("SpatchOrbit", "session ok (" + canonical + "); creating pubsub");
             com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub =
-                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new StubTransport(), thread, oauth, scope);
+                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new IdleWebSocket(), thread, oauth, scope);
             com.spotify.connectivity.AuthenticatedScopeConfiguration authConfig = new com.spotify.connectivity.AuthenticatedScopeConfiguration();
             authConfig.setCachePath(cache.getPath());
             authConfig.setClientId(config.getClientId());
@@ -159,14 +159,95 @@ final class AuthProbe {
                     thread, router, scope, session, pubsub, analytics, authConfig, files));
             if (authScope == null) return "session created (" + canonical + "), authenticated scope NULL";
 
-            return "AUTH SCOPE CREATED. getCanonicalUsername=" + canonical + " (creds user=" + username + ", product state "
-                    + productState.size() + " keys" + (stateFile.isFile() ? " from file" : " stub") + ")";
+            // Stage E (p/kan.java b()): the full authenticated scope, the one that hosts the player.
+            android.util.Log.i("SpatchOrbit", "authenticated scope ok; creating full scope");
+            com.spotify.core.coreimpl.NativeApplicationScopeImpl coreScope = onCore(thread, () ->
+                    com.spotify.core.coreimpl.NativeApplicationScopeImpl.create(thread, router, prefs,
+                            new com.spotify.core.coreimpl.ApplicationScopeConfiguration(cache.getPath(), settings.getPath()),
+                            new DroppedEvents(), files));
+            // Remote config lookups get empty replies, so the core falls back to its built-in defaults.
+            com.spotify.remoteconfig.NativeRemoteConfigImpl remoteConfig = onCore(thread, () ->
+                    com.spotify.remoteconfig.NativeRemoteConfigImpl.createInternal(new SyncOnlyTransport(new byte[0])));
+            com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl userDirectory = onCore(thread, () ->
+                    com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl.create(canonical, cache.getPath(), settings.getPath()));
+
+            com.spotify.core.corefullimpl.FullAuthenticatedScopeConfiguration fullConfig = new com.spotify.core.corefullimpl.FullAuthenticatedScopeConfiguration();
+            fullConfig.setBrand(Build.BRAND);
+            fullConfig.setCachePath(cache.getPath());
+            fullConfig.setCanPlay(true);
+            fullConfig.setClientId(config.getClientId());
+            fullConfig.setConnectDiscoveryEnabled(true);
+            fullConfig.setDescription("android");
+            fullConfig.setDescriptionShort("android");
+            fullConfig.setDeviceId(deviceId);
+            fullConfig.setDeviceModelName("Android");
+            fullConfig.setDeviceName("Spatch " + Build.MODEL);
+            fullConfig.setDeviceType(3);
+            fullConfig.setEnableRemoteSleepTimer(true);
+            fullConfig.setLocale(java.util.Locale.getDefault().toLanguageTag());
+            fullConfig.setModel(Build.MODEL);
+            fullConfig.setNativeBundleId("full");
+            fullConfig.setSettingsPath(settings.getPath());
+            fullConfig.setVersionName("9.2.0.2053");
+            fullConfig.setVersionNumber(920002053);
+            fullConfig.setVolumeSteps(32);
+
+            com.spotify.offline.NativeOfflinePluginRegistry plugins = new com.spotify.offline.NativeOfflinePluginRegistry(java.util.Collections.emptyList());
+            com.spotify.offline.NativeForegroundProvider foreground = new com.spotify.offline.NativeForegroundProvider(io.reactivex.rxjava3.core.Observable.just(true));
+            // DeviceLocationResponse{status: PERMISSION_UNAVAILABLE}; the host never shares location.
+            com.spotify.esperanto.esperanto.Transport location = new SingleOnlyTransport(new byte[]{0x08, 0x02});
+            com.spotify.native_crypto.NativeCryptoProvider crypto = com.spotify.native_crypto.NativeCryptoProvider.createIfSupported();
+            com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope = onCore(thread, () ->
+                    com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl.create(thread, router, prefs, remoteConfig, mgr,
+                            scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
+                            null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
+            if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
+            return "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
+                    + " (crypto " + (crypto != null) + ", product state " + productState.size() + " keys)";
+
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
             try { thread.stop(); } catch (Throwable ignored) {}
             thread.destroy();
         }
+    }
+
+    // The core sends analytics events through this; the host drops them and reports success.
+    private static final class DroppedEvents implements com.spotify.eventsender.api.EventSenderCoreBridge {
+        @Override public void queueMetricsDataSnapshotForSending(byte[] eventName, byte[] payload) {}
+
+        @Override public int send(byte[] eventName, byte[] payload, byte[] username, com.spotify.eventsender.api.EventPersistedCallback callback) {
+            return 0;
+        }
+    }
+
+    // Answers every callSync with a fixed reply (remote config: an empty message means "use the default").
+    private static final class SyncOnlyTransport implements com.spotify.esperanto.esperanto.Transport {
+        private final byte[] reply;
+        SyncOnlyTransport(byte[] reply) { this.reply = reply; }
+        public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.never(); }
+        public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Observable.never(); }
+        public byte[] callSync(String service, String method, byte[] payload) { return reply; }
+    }
+
+    // Answers every callSingle with a fixed reply.
+    private static final class SingleOnlyTransport implements com.spotify.esperanto.esperanto.Transport {
+        private final byte[] reply;
+        SingleOnlyTransport(byte[] reply) { this.reply = reply; }
+        public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.just(reply); }
+        public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Observable.never(); }
+        public byte[] callSync(String service, String method, byte[] payload) { return new byte[0]; }
+    }
+
+    // A WebSocketClient that never connects: connect streams nothing, sends report failure (success=false).
+    private static final class IdleWebSocket implements com.spotify.esperanto.esperanto.Transport {
+        public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.never(); }
+        public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) {
+            android.util.Log.i("SpatchOrbit", "websocket " + method + " (idle)");
+            return io.reactivex.rxjava3.core.Observable.never();
+        }
+        public byte[] callSync(String service, String method, byte[] payload) { return new byte[0]; }
     }
 
     private static <T> T onCore(NativeTimerManagerThreadImpl thread, Callable<T> action) throws Exception {
