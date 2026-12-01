@@ -55,8 +55,13 @@ public final class BootCapture {
      */
     private static void emit(String label, String block) {
         Log.i(TAG, "----- " + label + " -----");
-        for (int i = 0; i < block.length(); i += 3000) {
-            Log.i(TAG, block.substring(i, Math.min(block.length(), i + 3000)));
+        // Break chunks at newlines so no captured "key = value" line is split across two log messages.
+        for (int i = 0; i < block.length(); ) {
+            int end = Math.min(block.length(), i + 3000);
+            int newline = block.lastIndexOf('\n', end - 1);
+            if (end < block.length() && newline >= i) end = newline + 1;
+            Log.i(TAG, block.substring(i, end));
+            i = end;
         }
         try {
             append(block);
