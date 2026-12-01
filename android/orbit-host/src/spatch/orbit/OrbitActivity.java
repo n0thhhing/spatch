@@ -27,8 +27,8 @@ public final class OrbitActivity extends Activity {
             System.loadLibrary("orbit-jni-spotify");
             Log.i(TAG, "Orbit JNI loaded");
             String result = OrbitBoot.probe(getApplicationContext());
-            Log.i(TAG, "Orbit application scope verified. " + result);
-            show(status, "Orbit application scope verified\n\n" + result);
+            Log.i(TAG, "Orbit Esperanto reply verified. " + result);
+            show(status, "Orbit Esperanto reply verified\n\n" + result);
         } catch (Exception | LinkageError error) {
             Log.e(TAG, "Orbit bootstrap failed", error);
             show(status, "Orbit bootstrap failed\n\n" + error);

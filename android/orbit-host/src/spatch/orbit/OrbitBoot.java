@@ -6,6 +6,7 @@ import com.spotify.core.coreimpl.ApplicationScopeConfiguration;
 import com.spotify.core.coreimpl.NativeApplicationScopeImpl;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
 import com.spotify.cosmos.cosmosimpl.Scheduler;
+import com.spotify.esperanto.esperanto.Transport;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import com.spotify.eventsender.api.EventPersistedCallback;
 import com.spotify.eventsender.api.EventSenderCoreBridge;
@@ -16,6 +17,7 @@ import com.spotify.prefs.prefsimpl.NativePrefs;
 import java.io.File;
 import java.io.IOException;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 
 final class OrbitBoot {
@@ -31,9 +33,7 @@ final class OrbitBoot {
         try {
             thread.start();
             try {
-                FutureTask<String> task = new FutureTask<>(() -> probeOnCoreThread(thread, config));
-                thread.post(task);
-                return task.get();
+                return probeRouter(thread, config);
             } finally {
                 thread.stop();
             }
@@ -42,62 +42,96 @@ final class OrbitBoot {
         }
     }
 
-    private static String probeOnCoreThread(NativeTimerManagerThreadImpl thread, ApplicationScopeConfiguration config) {
-        if (!thread.isCurrentThread()) {
-            throw new IllegalStateException("Orbit task ran outside its core thread");
-        }
-        NativeRouter router = NativeRouter.create();
+    private static String probeRouter(NativeTimerManagerThreadImpl thread, ApplicationScopeConfiguration config)
+            throws Exception {
+        NativeRouter router = onCore(thread, NativeRouter::create);
         try {
-            router.initializeScheduling(new Scheduler() {
+            runOnCore(thread, () -> router.initializeScheduling(new Scheduler() {
                 @Override public boolean isOnSchedulerThread() {
                     return thread.isCurrentThread();
                 }
                 @Override public void post(Runnable callback) {
                     thread.post(callback);
                 }
-            });
+            }));
             try {
                 return probeScope(thread, router, config);
             } finally {
-                router.deinitializeScheduling();
+                runOnCore(thread, router::deinitializeScheduling);
             }
         } finally {
-            router.destroy();
+            runOnCore(thread, router::destroy);
         }
     }
 
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router,
-            ApplicationScopeConfiguration config) {
-        NativePrefs prefs = NativePrefs.create();
+            ApplicationScopeConfiguration config) throws Exception {
+        NativePrefs prefs = onCore(thread, NativePrefs::create);
         try {
-            NativeFileIO files = NativeFileIOImpl.create();
+            NativeFileIO files = onCore(thread, NativeFileIOImpl::create);
             try {
                 NativeApplicationScopeImpl scope = Objects.requireNonNull(
-                        NativeApplicationScopeImpl.create(thread, router, prefs, config, new OfflineEvents(), files),
+                        onCore(thread, () -> NativeApplicationScopeImpl.create(
+                                thread, router, prefs, config, new OfflineEvents(), files)),
                         "Orbit did not create an application scope");
                 try {
-                    byte[] cacheId = scope.getCacheId();
-                    byte[] cacheSalt = scope.getCacheSalt();
-                    if (cacheId == null || cacheId.length == 0 || cacheSalt == null || cacheSalt.length == 0) {
-                        throw new IllegalStateException("Orbit returned empty cache identity data");
-                    }
-                    if (!(scope.serverTimeTransport() instanceof NativeTransport)) {
-                        throw new IllegalStateException("Orbit did not provide a native server-time transport");
-                    }
-                    return "Cache ID " + cacheId.length + " bytes, cache salt " + cacheSalt.length + " bytes";
+                    return probeServerTime(thread, scope);
                 } finally {
-                    try {
-                        scope.prepareForShutdown();
-                    } finally {
-                        scope.destroy();
-                    }
+                    runOnCore(thread, () -> {
+                        try {
+                            scope.prepareForShutdown();
+                        } finally {
+                            scope.destroy();
+                        }
+                    });
                 }
             } finally {
-                files.destroy();
+                runOnCore(thread, files::destroy);
             }
         } finally {
-            prefs.destroy();
+            runOnCore(thread, prefs::destroy);
         }
+    }
+
+    private static String probeServerTime(NativeTimerManagerThreadImpl thread, NativeApplicationScopeImpl scope)
+            throws Exception {
+        FirstReply first = new FirstReply();
+        try {
+            runOnCore(thread, () -> {
+                byte[] cacheId = scope.getCacheId();
+                byte[] cacheSalt = scope.getCacheSalt();
+                if (cacheId == null || cacheId.length == 0 || cacheSalt == null || cacheSalt.length == 0) {
+                    throw new IllegalStateException("Orbit returned empty cache identity data");
+                }
+                Transport transport = scope.serverTimeTransport();
+                if (!(transport instanceof NativeTransport)) {
+                    throw new IllegalStateException("Orbit did not provide a native server-time transport");
+                }
+                ((NativeTransport) transport).subscribe(first, ServerTime.SERVICE, ServerTime.METHOD, new byte[0]);
+            });
+            byte[] reply = first.await();
+            return "serverTime returned " + reply.length + " bytes, currentTimeMillis=" + ServerTime.currentTimeMillis(reply);
+        } finally {
+            runOnCore(thread, first::close);
+        }
+    }
+
+    private static <T> T onCore(NativeTimerManagerThreadImpl thread, Callable<T> action) throws Exception {
+        FutureTask<T> task = new FutureTask<>(() -> {
+            if (!thread.isCurrentThread()) {
+                throw new IllegalStateException("Orbit task ran outside its core thread");
+            }
+            return action.call();
+        });
+        thread.post(task);
+        return task.get();
+    }
+
+    private static void runOnCore(NativeTimerManagerThreadImpl thread, Runnable action) throws Exception {
+        onCore(thread, () -> {
+            action.run();
+            return null;
+        });
     }
 
     private static File directory(File parent, String name) throws IOException {

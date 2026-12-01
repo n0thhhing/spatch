@@ -324,11 +324,6 @@ interface	com/spotify/cosmos/cosmosimpl/Scheduler
 interface	com/spotify/esperanto/esperanto/CoroutineCancellable
 interface	com/spotify/esperanto/esperanto/CoroutineTransport
 interface	com/spotify/esperanto/esperanto/Transport
-class	com/spotify/esperanto/esperantoimpl/NativeCancellable
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	internalCancel	()V
 class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
 	field	nThis	J
 	method	<init>	()V
@@ -443,12 +438,11 @@ class	com/spotify/settings/settingsimpl/NativeSettings
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Ljava/lang/String;)Lcom/spotify/settings/settingsimpl/NativeSettings;
 interface	io/reactivex/rxjava3/core/Emitter
 	method	onNext	(Ljava/lang/Object;)V
-interface	io/reactivex/rxjava3/core/ObservableEmitter
-	method	setCancellable	(Lio/reactivex/rxjava3/functions/Cancellable;)V
 interface	io/reactivex/rxjava3/core/SingleEmitter
 	method	onSuccess	(Ljava/lang/Object;)V
 	method	setCancellable	(Lio/reactivex/rxjava3/functions/Cancellable;)V
 interface	io/reactivex/rxjava3/disposables/Disposable
 interface	io/reactivex/rxjava3/functions/Cancellable
+	method	cancel	()V
 class	spotify/connectivity/http/proto/ConnectionMetrics
 	method	toByteArray	()[B

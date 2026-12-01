@@ -6,11 +6,19 @@ import io.reactivex.rxjava3.core.SingleEmitter;
 
 public final class NativeTransport implements Transport {
     private long nThis;
+    private volatile boolean invalidated;
 
     private NativeTransport() {}
 
     private void invalidate() {
-        // The probe has no transport subscribers to detach.
+        invalidated = true;
+    }
+
+    public void subscribe(ObservableEmitter emitter, String service, String method, byte[] payload) {
+        if (invalidated) {
+            throw new IllegalStateException("Orbit transport is closed");
+        }
+        handleStreamSubscription(emitter, service, method, payload);
     }
 
     public native byte[] callSync(String service, String method, byte[] payload);

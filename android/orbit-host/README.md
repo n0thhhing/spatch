@@ -17,4 +17,4 @@ adb -s <emulator-serial> install -r dist/orbit-host.apk
 adb -s <emulator-serial> shell am start -W -n spatch.orbit/.OrbitActivity
 ```
 
-The activity shows **Orbit application scope verified** after reading the native cache ID and salt, checking that Orbit created its server-time transport, and tearing down the scope on the native core thread. Only the lengths of the cache values are logged. Storage lives in the host's app-private directories. Java callbacks outside the bootstrap path generally throw until implemented. The probe does not sign in, contact a Spotify service, or play audio.
+The activity shows **Orbit Esperanto reply verified** after subscribing to `spotify.time.esperanto.proto.ServerTimeProvider/serverTime` with an empty protobuf request. It waits up to five seconds for the first reply, decodes `currentTimeMillis`, cancels the subscription, and shuts down the scope. Orbit generates this clock reading locally. The app has no internet permission and keeps storage in its private directories. Sign-in and playback are outside the probe.
