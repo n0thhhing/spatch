@@ -105,9 +105,10 @@ final class Login5Probe {
                         connectionType, policy, credentials, config, null, traffic, files));
                 try {
                     byte[] success = probeAuthenticate(thread, scope, credentials);
-                    NativeOAuthProbe.run(thread, router, scope, loginConfig, success);
+                    NativeSessionProbe.run(thread, router, scope, loginConfig, success, credentials);
                     runOnCore(thread, () -> requireEmpty(credentials));
-                    return "Orbit OAuth getToken verified the fixture token. Credential storage is empty.";
+                    return "Orbit OAuth getToken verified the fixture token.\nOrbit opened a native session for "
+                            + MockLogin5Backend.USERNAME + " with an open Esperanto transport. Credential storage is empty.";
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -209,9 +210,9 @@ final class Login5Probe {
         return request.toByteArray();
     }
 
-    private static void requireEmpty(NativeCredentialsStorage credentials) {
+    static void requireEmpty(NativeCredentialsStorage credentials) {
         if (credentials.getStoredCredentials() != null || !credentials.getSavedUsernames().isEmpty()) {
-            throw new IllegalStateException("Pre-login probe expected empty credential storage");
+            throw new IllegalStateException("Orbit probe expected empty credential storage");
         }
     }
 }

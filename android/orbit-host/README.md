@@ -1,6 +1,6 @@
 # Orbit JNI host
 
-This ARM64 Android app loads `liborbit-jni-spotify.so` from Spotify 9.2.0.2053 and starts its native application and pre-login connectivity scopes offline. It uses its own package, `spatch.orbit`, and requires no Spotify installation or account.
+This ARM64 Android app loads `liborbit-jni-spotify.so` from Spotify 9.2.0.2053 and starts its native application and opens a fixture session offline. It uses its own package, `spatch.orbit`, and requires no Spotify installation or account.
 
 Build from the repository root with JDK 21, Python 3, Android SDK platform 35, and Android build tools 36.
 
@@ -21,6 +21,8 @@ The activity verifies a local `ServerTimeProvider/serverTime` reply, then opens 
 
 The host passes the synthetic token and credential blob to Orbit’s OAuth setup in memory. It then calls `spotify.authentication.login5.impl.proto.AccessTokenClient/getToken` over the native Esperanto transport and compares the reply with the Login5 token. The HTTP mock still sees exactly three requests.
 
-The host checks that native storage has no current credential and zero saved usernames before the request, after each challenge, after Login5 success, after the OAuth call, and after scope shutdown. **Orbit Login5 pre-login verified** and **Orbit OAuth getToken verified the fixture token** appear after teardown.
+Orbit’s session constructor requires a nonempty product-attributes map, so the host passes `spatch.host=orbit-fixture`. The probe checks that the native session reports `orbit-mock-user` as its canonical username and exposes an open Esperanto transport.
+
+The host checks that native storage has no current credential and zero saved usernames before the request, after each challenge, after Login5 success, while the session is open, and after session and application scope shutdown. The activity reports success after teardown.
 
 The probe derives its test client ID from `spatch.orbit` and generates its own device ID for each run. It simulates reachability inside Orbit solely to exercise the HTTP bridge. Android internet access is absent, and the bridge serves all three replies in process. It returns an error for traffic outside the fixture.

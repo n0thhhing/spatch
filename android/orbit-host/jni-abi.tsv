@@ -157,16 +157,6 @@ class	com/spotify/connectivity/auth/NativeLoginController
 	native	setDelegate	(Lcom/spotify/connectivity/auth/LoginControllerDelegate;)V
 	native	stealNativeSession	()Lcom/spotify/connectivity/auth/NativeSession;
 	native	tryReconnectNow	(Z)V
-class	com/spotify/connectivity/auth/NativeSession
-	field	nThis	J
-	method	<init>	()V
-	native	blockingLogout	()V
-	native	destroy	()V
-	native	getCanonicalUsername	()Ljava/lang/String;
-	native	getInternalTransportToNative	()Lcom/spotify/esperanto/esperanto/Transport;
-	native	prepareForShutdown	()V
-	native	tryReconnectNow	(Z)V
-	static-native	createNativeSessionWithoutAp	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/authentication/credentials/UnencryptedCredentials;Lcom/spotify/authentication/oauthsetup/NativeOAuthSetup;Ljava/util/Map;Ljava/lang/String;)Lcom/spotify/connectivity/auth/NativeSession;
 interface	com/spotify/connectivity/auth/NativeSessionAPI
 	method	getNThis	()J
 class	com/spotify/connectivity/connectivitysdkcredentialsstorage/PrefsCredentialsStorage

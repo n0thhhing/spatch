@@ -1,5 +1,6 @@
 package spatch.orbit;
 
+import static spatch.orbit.Login5Probe.requireEmpty;
 import static spatch.orbit.OrbitBoot.onCore;
 import static spatch.orbit.OrbitBoot.runOnCore;
 
@@ -11,17 +12,21 @@ import com.spotify.authentication.oauthsetupimpl.Login5BackoffConfig;
 import com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl;
 import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
 import com.spotify.connectivity.NativeApplicationScope;
+import com.spotify.connectivity.auth.NativeCredentialsStorage;
+import com.spotify.connectivity.auth.NativeSession;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
+import com.spotify.esperanto.esperanto.Transport;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Objects;
 
-final class NativeOAuthProbe {
-    private NativeOAuthProbe() {}
+final class NativeSessionProbe {
+    private NativeSessionProbe() {}
 
     static void run(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeApplicationScope scope,
-            Login5Configuration config, byte[] result) throws Exception {
+            Login5Configuration config, byte[] result, NativeCredentialsStorage storage) throws Exception {
         byte[] nativeToken = ProbeProto.bytes(result, 2);
         String username = new String(ProbeProto.bytes(result, 1), StandardCharsets.UTF_8);
         byte[] tokenBytes = ProbeProto.bytes(nativeToken, 1);
@@ -39,11 +44,37 @@ final class NativeOAuthProbe {
                     "Orbit did not create the OAuth setup");
             try {
                 verifyToken(thread, oauth, tokenBytes);
+                runOnCore(thread, () -> verifySession(thread, scope, credentials, oauth, config.deviceId, storage));
             } finally {
                 runOnCore(thread, oauth::destroy);
             }
         } finally {
             runOnCore(thread, login::destroy);
+        }
+    }
+
+    private static void verifySession(NativeTimerManagerThreadImpl thread, NativeApplicationScope scope,
+            UnencryptedCredentials credentials, NativeOAuthSetupImpl oauth, String deviceId,
+            NativeCredentialsStorage storage) {
+        // Orbit returns null when the product attributes map is empty.
+        NativeSession session = Objects.requireNonNull(NativeSession.createNativeSessionWithoutAp(
+                thread, scope, credentials, oauth, Collections.singletonMap("spatch.host", "orbit-fixture"), deviceId),
+                "Orbit did not create the fixture session");
+        try {
+            if (!MockLogin5Backend.USERNAME.equals(session.getCanonicalUsername())) {
+                throw new IllegalStateException("Orbit session returned an unexpected fixture user");
+            }
+            Transport transport = session.getInternalTransportToNative();
+            if (!(transport instanceof NativeTransport) || !((NativeTransport) transport).isOpen()) {
+                throw new IllegalStateException("Orbit session did not open its native transport");
+            }
+            requireEmpty(storage);
+        } finally {
+            try {
+                session.prepareForShutdown();
+            } finally {
+                session.destroy();
+            }
         }
     }
 
