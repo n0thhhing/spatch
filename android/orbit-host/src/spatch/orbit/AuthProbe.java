@@ -37,6 +37,7 @@ final class AuthProbe {
         File settings = directory(context.getNoBackupFilesDir(), "orbit-auth");
 
         NativeTimerManagerThreadImpl thread = NativeTimerManagerThreadImpl.create("Orbit Auth");
+        boolean keepCoreAlive = false;
         thread.start();
         try {
             NativeRouter router = onCore(thread, NativeRouter::create);
@@ -204,6 +205,9 @@ final class AuthProbe {
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
             if (playUri != null) {
                 android.util.Log.i("SpatchOrbit", "full scope ok; playing " + playUri);
+                // Playback keeps running in the core after the probe reports; stopping the core thread under a live
+                // player crashes it, so the core is left up for the life of the process.
+                keepCoreAlive = true;
                 return "FULL SCOPE CREATED. " + PlayProbe.run(new RouterTransport(thread, router), playUri, 45_000);
             }
             return "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
@@ -212,8 +216,10 @@ final class AuthProbe {
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
-            try { thread.stop(); } catch (Throwable ignored) {}
-            thread.destroy();
+            if (!keepCoreAlive) {
+                try { thread.stop(); } catch (Throwable ignored) {}
+                thread.destroy();
+            }
         }
     }
 
@@ -232,7 +238,10 @@ final class AuthProbe {
         SyncOnlyTransport(byte[] reply) { this.reply = reply; }
         public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.never(); }
         public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Observable.never(); }
-        public byte[] callSync(String service, String method, byte[] payload) { return reply; }
+        public byte[] callSync(String service, String method, byte[] payload) {
+            android.util.Log.d("SpatchOrbitConfig", method + " " + new String(payload, java.nio.charset.StandardCharsets.UTF_8).replaceAll("[^\\x20-\\x7e]+", " ").trim());
+            return reply;
+        }
     }
 
     // Answers every callSingle with a fixed reply.

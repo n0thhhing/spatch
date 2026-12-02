@@ -9,4 +9,7 @@ public final class FloatPcmSupportDeviceSet {
     public boolean isFloatPcmSupportedForOboe(boolean allowNonSamsung, boolean allowSamsungBelowAndroid12) {
         return allowNonSamsung;
     }
+
+    // Asked by the Java AudioTrack driver; 16-bit output is always safe, so the host declines float there.
+    public boolean isFloatPcmSupported() { return false; }
 }
