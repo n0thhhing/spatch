@@ -53,6 +53,8 @@ public final class OrbitHttp implements HttpConnectionFactory {
                     try (OutputStream out = c.getOutputStream()) { out.write(body); }
                 }
                 int status = c.getResponseCode();
+                // Path only: query strings can carry tokens.
+                Log.d("SpatchOrbitHttp", request.getMethod() + " " + status + " " + c.getURL().getHost() + c.getURL().getPath());
                 conn.onHeaders(new HttpResponse(status, request.getUrl(), formatHeaders(c)));
                 InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
                 if (in != null) {
