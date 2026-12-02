@@ -42,7 +42,7 @@ final class Login5Probe {
     private Login5Probe() {}
 
     static String run(Context context, String cachePath, NativeTimerManagerThreadImpl thread, NativeRouter router,
-            NativePrefs prefs, NativeFileIO files) throws Exception {
+            NativePrefs prefs, NativeFileIO files, PlaybackProbe playback) throws Exception {
         if (context.checkSelfPermission(android.Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED) {
             throw new IllegalStateException("The Login5 mock requires an app without internet permission");
         }
@@ -69,14 +69,15 @@ final class Login5Probe {
                     AuthenticatedScopeConfiguration authConfig = new AuthenticatedScopeConfiguration(
                             clientId, deviceId, cachePath);
                     String first = probeAccount(MockLogin5Backend.Account.FIRST, thread, router, files, analytics,
-                            config, traffic, credentials, connectivity, loginConfig, authConfig);
+                            config, traffic, credentials, connectivity, loginConfig, authConfig, playback);
                     runOnCore(thread, () -> requireEmpty(credentials));
                     String second = probeAccount(MockLogin5Backend.Account.SECOND, thread, router, files, analytics,
-                            config, traffic, credentials, connectivity, loginConfig, authConfig);
+                            config, traffic, credentials, connectivity, loginConfig, authConfig, null);
                     runOnCore(thread, () -> requireEmpty(credentials));
                     return first + "\n" + second + "\n"
                             + "Both mock accounts verified separate Login5, OAuth and ProductState sessions. "
-                            + "SubValues cancelled cleanly, routes closed and credential storage is empty.";
+                            + "SubValues cancelled cleanly, routes closed and credential storage is empty.\n"
+                            + "Orbit rendered the local test track and released Android audio output.";
                 } finally {
                     runOnCore(thread, credentials::destroy);
                 }
@@ -91,7 +92,7 @@ final class Login5Probe {
     private static String probeScope(MockLogin5Backend.Account account, NativeTimerManagerThreadImpl thread,
             NativeRouter router, NativeFileIO files, AnalyticsDelegate analytics, ApplicationScopeConfiguration config,
             NativeTrafficSetupImpl traffic, NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
-            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig) throws Exception {
+            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig, PlaybackProbe playback) throws Exception {
         NativeConnectionTypeProvider connectionType = onCore(thread, () -> DefaultConnectionTypeProvider.create(connectivity));
         try {
             NativeConnectivityPolicyProvider policy = onCore(thread, () -> DefaultConnectivityPolicyProvider.create(connectivity));
@@ -109,7 +110,7 @@ final class Login5Probe {
                         });
                     }
                     return NativeSessionProbe.run(thread, router, scope, loginConfig, success,
-                            credentials, authConfig, analytics, files, account);
+                            credentials, authConfig, analytics, files, account, connectivity, playback);
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -130,7 +131,7 @@ final class Login5Probe {
     private static String probeAccount(MockLogin5Backend.Account account, NativeTimerManagerThreadImpl thread,
             NativeRouter router, NativeFileIO files, AnalyticsDelegate analytics, ApplicationScopeConfiguration config,
             NativeTrafficSetupImpl traffic, NativeCredentialsStorage credentials, NativeConnectivityManager connectivity,
-            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig) throws Exception {
+            Login5Configuration loginConfig, AuthenticatedScopeConfiguration authConfig, PlaybackProbe playback) throws Exception {
         MockLogin5Backend backend = new MockLogin5Backend(account, loginConfig.clientId, loginConfig.deviceId);
         NativeHttpConnection.installMock(thread::post, backend::respond);
         try {
@@ -140,7 +141,7 @@ final class Login5Probe {
                 connectivity.setNetworkAllowed(true);
             });
             String productState = probeScope(account, thread, router, files, analytics, config, traffic, credentials,
-                    connectivity, loginConfig, authConfig);
+                    connectivity, loginConfig, authConfig, playback);
             if (backend.requests() != 3) {
                 throw new IllegalStateException("Expected three mock Login5 requests, saw " + backend.requests());
             }

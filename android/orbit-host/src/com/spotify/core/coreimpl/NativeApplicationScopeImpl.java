@@ -8,10 +8,12 @@ import com.spotify.eventsender.api.EventSenderCoreBridge;
 import com.spotify.fileaccess.fileio.NativeFileIO;
 import com.spotify.prefs.prefsimpl.NativePrefs;
 
-public final class NativeApplicationScopeImpl {
+public final class NativeApplicationScopeImpl implements com.spotify.core.core.NativeApplicationScope {
     private long nThis;
 
     private NativeApplicationScopeImpl() {}
+
+    public long getNThis() { return nThis; }
 
     public static native NativeApplicationScopeImpl create(NativeTimerManagerThread thread, NativeRouter router,
             NativePrefs prefs, ApplicationScopeConfiguration config, EventSenderCoreBridge events, NativeFileIO files);

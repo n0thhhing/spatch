@@ -37,10 +37,37 @@ python3 "$here/emit-bindings.py" "$here/jni-abi.tsv" "$work/bindings"
 while IFS= read -r -d '' source; do
     sources+=("$source")
 done < <(find "$here/src" "$work/bindings" -name '*.java' -print0)
-javac --release 11 -cp "$android" -d "$work/classes" "${sources[@]}"
+dependencies="$repo/dist/orbit-dependencies"
+mkdir -p "$dependencies"
+dependency() {
+    local artifact=$1 expected=$2 path="$dependencies/${1##*/}" digest
+    if [[ -f "$path" ]]; then
+        digest=$(shasum -a 256 "$path")
+        if [[ ${digest%% *} == "$expected" ]]; then
+            printf '%s\n' "$path"
+            return
+        fi
+    fi
+    curl --fail --silent --show-error --location --max-time 60 \
+        "https://repo.maven.apache.org/maven2/$artifact" --output "$work/${1##*/}"
+    digest=$(shasum -a 256 "$work/${1##*/}")
+    if [[ ${digest%% *} != "$expected" ]]; then
+        echo "Checksum mismatch for $artifact" >&2
+        return 1
+    fi
+    mv "$work/${1##*/}" "$path"
+    printf '%s\n' "$path"
+}
+rxjava=$(dependency io/reactivex/rxjava3/rxjava/3.1.8/rxjava-3.1.8.jar \
+    6890becbd4646347928746a4421cc559fca9f34d06ef2a7a947bd7adf7473246)
+reactive_streams=$(dependency org/reactivestreams/reactive-streams/1.0.4/reactive-streams-1.0.4.jar \
+    f75ca597789b3dac58f61857b9ac2e1034a68fa672db35055a8fb4509e325f28)
+reactive_jars=("$rxjava" "$reactive_streams")
+reactive_classpath=$(printf ':%s' "${reactive_jars[@]}")
+javac --release 11 -cp "$android$reactive_classpath" -d "$work/classes" "${sources[@]}"
 (cd "$work/classes" && jar cf "$work/host.jar" .)
-"$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar"
-"$bt/aapt2" link -I "$android" --manifest "$here/AndroidManifest.xml" --min-sdk-version 29 \
+"$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar" "${reactive_jars[@]}"
+"$bt/aapt2" link -I "$android" -A "$here/assets" --manifest "$here/AndroidManifest.xml" --min-sdk-version 29 \
     --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$work/app.apk"
 (cd "$work" && zip -q -0 app.apk classes.dex "$lib")
 "$bt/zipalign" -P 16 -f 4 "$work/app.apk" "$work/aligned.apk"
@@ -55,7 +82,7 @@ fi
     --v1-signing-enabled false --v4-signing-enabled false --out "$work/orbit-host.apk" "$work/aligned.apk"
 "$bt/apksigner" verify "$work/orbit-host.apk"
 "$bt/zipalign" -c -P 16 4 "$work/orbit-host.apk"
-diff -u <(printf '%s\n' AndroidManifest.xml classes.dex "$lib" resources.arsc) \
+diff -u <(printf '%s\n' AndroidManifest.xml assets/orbit-tone.mp3 classes.dex "$lib" resources.arsc) \
     <(unzip -Z1 "$work/orbit-host.apk" | LC_ALL=C sort)
 cmp "$work/$lib" <(unzip -p "$work/orbit-host.apk" "$lib")
 

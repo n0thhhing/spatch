@@ -17,6 +17,7 @@ import com.spotify.connectivity.NativeApplicationScope;
 import com.spotify.connectivity.NativeAuthenticatedScope;
 import com.spotify.connectivity.auth.NativeCredentialsStorage;
 import com.spotify.connectivity.auth.NativeSession;
+import com.spotify.connectivity.connectivitysdkpolicyimpl.NativeConnectivityManager;
 import com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl;
 import com.spotify.cosmos.cosmosimpl.NativeRouter;
 import com.spotify.esperanto.esperantoimpl.NativeTransport;
@@ -32,7 +33,7 @@ final class NativeSessionProbe {
     static String run(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeApplicationScope scope,
             Login5Configuration config, byte[] result, NativeCredentialsStorage storage,
             AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics, NativeFileIO files,
-            MockLogin5Backend.Account account) throws Exception {
+            MockLogin5Backend.Account account, NativeConnectivityManager connectivity, PlaybackProbe playback) throws Exception {
         byte[] nativeToken = ProbeProto.bytes(result, 2);
         String username = new String(ProbeProto.bytes(result, 1), StandardCharsets.UTF_8);
         byte[] tokenBytes = ProbeProto.bytes(nativeToken, 1);
@@ -51,10 +52,10 @@ final class NativeSessionProbe {
             try {
                 verifyToken(thread, oauth, tokenBytes);
                 String first = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
-                        authConfig, analytics, files, account.username, account.hostValue);
+                        authConfig, analytics, files, account.username, account.hostValue, config.clientId, connectivity, playback);
                 runOnCore(thread, () -> requireEmpty(storage));
                 String reopened = verifySession(thread, router, scope, credentials, oauth, config.deviceId, storage,
-                        authConfig, analytics, files, account.username, account.hostValue + "-reopened");
+                        authConfig, analytics, files, account.username, account.hostValue + "-reopened", config.clientId, connectivity, null);
                 return first + " and " + reopened;
             } finally {
                 runOnCore(thread, oauth::destroy);
@@ -67,7 +68,8 @@ final class NativeSessionProbe {
     private static String verifySession(NativeTimerManagerThreadImpl thread, NativeRouter router,
             NativeApplicationScope scope, UnencryptedCredentials credentials, NativeOAuthSetupImpl oauth, String deviceId,
             NativeCredentialsStorage storage, AuthenticatedScopeConfiguration authConfig, AnalyticsDelegate analytics,
-            NativeFileIO files, String username, String hostValue) throws Exception {
+            NativeFileIO files, String username, String hostValue, String clientId, NativeConnectivityManager connectivity,
+            PlaybackProbe playback) throws Exception {
         // Orbit returns null when the product attributes map is empty.
         NativeSession session = Objects.requireNonNull(onCore(thread, () -> NativeSession.createNativeSessionWithoutAp(
                 thread, scope, credentials, oauth, Collections.singletonMap(ProductStateProbe.HOST_KEY, hostValue),
@@ -91,6 +93,10 @@ final class NativeSessionProbe {
                 try {
                     runOnCore(thread, () -> requireEmpty(storage));
                     fixture = ProductStateProbe.verify(thread, router, hostValue);
+                    if (playback != null) {
+                        playback.run(thread, router, connectivity, scope, session, authenticated, files,
+                                username, clientId, deviceId);
+                    }
                     runOnCore(thread, () -> requireEmpty(storage));
                 } finally {
                     runOnCore(thread, authenticated::destroy);

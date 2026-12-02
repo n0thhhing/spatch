@@ -22,6 +22,7 @@ fi
 
 "$here/build.sh" "$2"
 adb_device install -r "$here/../../dist/orbit-host.apk"
+played='Orbit played the local test track through AudioTrack'
 verified='Both mock accounts verified separate Login5, OAuth and ProductState sessions.'
 previous_pid=''
 for launch in cold warm cold; do
@@ -39,20 +40,21 @@ for launch in cold warm cold; do
         exit 1
     fi
     previous_pid=$pid
-    for attempt in {1..40}; do
+    for attempt in {1..80}; do
         events=$(adb_device logcat -d --pid="$pid" -t 2000 -s SpatchOrbit AndroidRuntime libc)
         if printf '%s\n' "$events" | grep -Eq 'Orbit bootstrap failed|FATAL EXCEPTION|Fatal signal'; then
             printf '%s\n' "$events" >&2
             exit 1
         fi
         count=$(printf '%s\n' "$events" | grep -Fc "$verified" || true)
-        if [[ $count == "$expected" ]]; then break; fi
+        play_count=$(printf '%s\n' "$events" | grep -Fc "$played" || true)
+        if [[ $count == "$expected" && $play_count == "$expected" ]]; then break; fi
         sleep 0.25
     done
-    if [[ $count != "$expected" ]]; then
+    if [[ $count != "$expected" || $play_count != "$expected" ]]; then
         printf '%s\n' "$events" >&2
         echo "The $launch launch did not complete the offline probe." >&2
         exit 1
     fi
-    printf '%s\n' "$events" | grep -F -e 'Successive sessions for ' -e "$verified" | tail -3
+    printf '%s\n' "$events" | grep -F -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -4
 done

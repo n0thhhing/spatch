@@ -1,7 +1,9 @@
 package com.spotify.esperanto.esperantoimpl;
 
 import com.spotify.esperanto.esperanto.Transport;
+import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.ObservableEmitter;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.core.SingleEmitter;
 
 public final class NativeTransport implements Transport {
@@ -26,6 +28,14 @@ public final class NativeTransport implements Transport {
     public void request(SingleEmitter emitter, String service, String method, byte[] payload) {
         requireOpen();
         handleSingleSubscription(emitter, service, method, payload);
+    }
+
+    @Override public Single<byte[]> callSingle(String service, String method, byte[] payload) {
+        return Single.create(emitter -> request(emitter, service, method, payload));
+    }
+
+    @Override public Observable<byte[]> callStream(String service, String method, byte[] payload) {
+        return Observable.create(emitter -> subscribe(emitter, service, method, payload));
     }
 
     private void requireOpen() {

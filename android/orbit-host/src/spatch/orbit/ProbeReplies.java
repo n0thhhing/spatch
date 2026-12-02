@@ -3,12 +3,13 @@ package spatch.orbit;
 import io.reactivex.rxjava3.core.ObservableEmitter;
 import io.reactivex.rxjava3.core.SingleEmitter;
 import io.reactivex.rxjava3.functions.Cancellable;
+import io.reactivex.rxjava3.disposables.Disposable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoCloseable {
+final class ProbeReplies implements ObservableEmitter<Object>, SingleEmitter<Object>, AutoCloseable {
     private final CompletableFuture<byte[]> reply = new CompletableFuture<>();
     private final CompletableFuture<byte[]> followup = new CompletableFuture<>();
     private final CompletableFuture<byte[]> completion = new CompletableFuture<>();
@@ -40,7 +41,33 @@ final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoClosea
             dispose = closed ? next : cancellable;
             if (!closed) cancellable = next;
         }
-        if (dispose != null) dispose.cancel();
+        cancel(dispose);
+    }
+
+    @Override public void setDisposable(Disposable next) { setCancellable(next::dispose); }
+    @Override public synchronized boolean isDisposed() { return closed; }
+    @Override public ObservableEmitter<Object> serialize() { return this; }
+
+    @Override public boolean tryOnError(Throwable error) {
+        return reply.completeExceptionally(error) || followup.completeExceptionally(error)
+                || completion.completeExceptionally(error);
+    }
+
+    @Override public void onError(Throwable error) { tryOnError(error); }
+
+    @Override public void onComplete() {
+        tryOnError(new IllegalStateException("Orbit completed before the expected reply"));
+    }
+
+    private static void cancel(Cancellable dispose) {
+        if (dispose == null) return;
+        try {
+            dispose.cancel();
+        } catch (Error | RuntimeException failure) {
+            throw failure;
+        } catch (Throwable failure) {
+            throw new IllegalStateException("Orbit cancellation failed", failure);
+        }
     }
 
     byte[] await() throws InterruptedException, ExecutionException, TimeoutException {
@@ -66,6 +93,6 @@ final class ProbeReplies implements ObservableEmitter, SingleEmitter, AutoClosea
         reply.cancel(false);
         followup.cancel(false);
         completion.cancel(false);
-        if (dispose != null) dispose.cancel();
+        cancel(dispose);
     }
 }

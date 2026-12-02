@@ -33,7 +33,7 @@ final class OrbitBoot {
         try {
             thread.start();
             try {
-                return probeRouter(thread, config, context, cache.getPath());
+                return probeRouter(thread, config, context, cache);
             } finally {
                 thread.stop();
             }
@@ -43,7 +43,7 @@ final class OrbitBoot {
     }
 
     private static String probeRouter(NativeTimerManagerThreadImpl thread, ApplicationScopeConfiguration config,
-            Context context, String cachePath) throws Exception {
+            Context context, File cache) throws Exception {
         NativeRouter router = onCore(thread, NativeRouter::create);
         try {
             runOnCore(thread, () -> router.initializeScheduling(new Scheduler() {
@@ -55,7 +55,7 @@ final class OrbitBoot {
                 }
             }));
             try {
-                return probeScope(thread, router, config, context, cachePath);
+                return probeScope(thread, router, config, context, cache);
             } finally {
                 runOnCore(thread, router::deinitializeScheduling);
             }
@@ -65,7 +65,7 @@ final class OrbitBoot {
     }
 
     private static String probeScope(NativeTimerManagerThreadImpl thread, NativeRouter router,
-            ApplicationScopeConfiguration config, Context context, String cachePath) throws Exception {
+            ApplicationScopeConfiguration config, Context context, File cache) throws Exception {
         NativePrefs prefs = onCore(thread, NativePrefs::create);
         try {
             NativeFileIO files = onCore(thread, NativeFileIOImpl::create);
@@ -74,9 +74,10 @@ final class OrbitBoot {
                         onCore(thread, () -> NativeApplicationScopeImpl.create(
                                 thread, router, prefs, config, new OfflineEvents(), files)),
                         "Orbit did not create an application scope");
-                String serverTime;
                 try {
-                    serverTime = probeServerTime(thread, scope);
+                    String serverTime = probeServerTime(thread, scope);
+                    PlaybackProbe playback = new PlaybackProbe(context, cache, prefs, scope);
+                    return serverTime + "\n" + Login5Probe.run(context, cache.getPath(), thread, router, prefs, files, playback);
                 } finally {
                     runOnCore(thread, () -> {
                         try {
@@ -86,8 +87,6 @@ final class OrbitBoot {
                         }
                     });
                 }
-                String login5 = Login5Probe.run(context, cachePath, thread, router, prefs, files);
-                return serverTime + "\n" + login5;
             } finally {
                 runOnCore(thread, files::destroy);
             }
@@ -151,7 +150,7 @@ final class OrbitBoot {
         }
 
         @Override public int send(byte[] eventName, byte[] payload, byte[] username, EventPersistedCallback callback) {
-            throw new UnsupportedOperationException("Event publishing is unavailable in the offline probe");
+            return 0;
         }
     }
 }

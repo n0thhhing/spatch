@@ -1,13 +1,4 @@
 interface	com/spotify/appstorage/userdirectory/NativeUserDirectoryManager
-class	com/spotify/appstorage/userdirectoryimpl/NativeUserDirectoryManagerImpl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	getCachePath	()Ljava/lang/String;
-	native	getSettingsPath	()Ljava/lang/String;
-	native	makeCachePath	(Ljava/lang/String;)Ljava/lang/String;
-	native	makeSettingsPath	(Ljava/lang/String;)Ljava/lang/String;
-	static-native	create	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Lcom/spotify/appstorage/userdirectoryimpl/NativeUserDirectoryManagerImpl;
 class	com/spotify/authentication/accounts/AccountsConfiguration
 interface	com/spotify/authentication/accountssetup/NativeAccountsSetup
 	method	getNThis	()J
@@ -24,14 +15,9 @@ interface	com/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup
 	method	getNThis	()J
 class	com/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration
 interface	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
-class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainFactoryImpl
-	field	nThis	J
-	method	<init>	()V
-	native	createNative	(ZIIZFF)Lcom/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl;
-	native	destroy	()V
 class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	eof	()Z
 	native	flush	(J)Z
@@ -176,24 +162,18 @@ interface	com/spotify/connectivity/trafficsetup/NativeTrafficSetup
 interface	com/spotify/contentdelivery/mediaprocessing/CreateProcessorResult
 interface	com/spotify/contentdelivery/mediaprocessing/NativeMediaProcessorFactory
 class	com/spotify/contentdelivery/mediaprocessing/ProcessingMode
-class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorFactoryImpl
-	field	nThis	J
-	method	<init>	()V
-	native	createProcessor	(ILcom/spotify/contentdelivery/mediaprocessing/ProcessingMode;)Lcom/spotify/contentdelivery/mediaprocessing/CreateProcessorResult;
-	native	destroy	()V
 class	com/spotify/contentdelivery/mediaprocessingimpl/NativeMediaProcessorImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	process	(Ljava/nio/ByteBuffer;II)Z
 	native	processSample	(Ljava/nio/ByteBuffer;II[I[III[BZZ)I
 	native	setContext	([B)Z
 interface	com/spotify/core/core/NativeApplicationScope
 interface	com/spotify/core/corefull/NativeFullAuthenticatedScope
-class	com/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration
 class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	audioSinkChainFactory	()Lcom/spotify/boombox/audiosink/NativeAudioSinkChainFactory;
 	native	audioSinkChainWrapperEsperantoTransport	()Lcom/spotify/esperanto/esperanto/Transport;
 	native	cmrBridge	()Lcom/spotify/coremediarenderer/bridge/NativeCmrBridge;
@@ -205,22 +185,12 @@ class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 	native	tokenExchangeTransport	()Lcom/spotify/esperanto/esperanto/Transport;
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/remoteconfig/NativeRemoteConfig;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/NativeAuthenticatedScope;Lcom/spotify/authentication/tokenexchangesetup/NativeTokenExchangeSetup;Lcom/spotify/core/core/NativeApplicationScope;Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;Lcom/spotify/appstorage/userdirectory/NativeUserDirectoryManager;Lcom/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration;Lcom/spotify/offline/NativeOfflinePluginRegistry;Lcom/spotify/offline/NativeForegroundProvider;Lcom/spotify/fileaccess/fileio/NativeFileIO;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/native_crypto/NativeCryptoProvider;)Lcom/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl;
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/remoteconfig/NativeRemoteConfig;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/NativeAuthenticatedScope;Lcom/spotify/core/core/NativeApplicationScope;Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;Lcom/spotify/appstorage/userdirectory/NativeUserDirectoryManager;Lcom/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration;Lcom/spotify/offline/NativeOfflinePluginRegistry;Lcom/spotify/offline/NativeForegroundProvider;Lcom/spotify/fileaccess/fileio/NativeFileIO;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/native_crypto/NativeCryptoProvider;)Lcom/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl;
-class	com/spotify/coremediarenderer/bridge/CmrBridge
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	nativeForgetVideoQualityPlayback	(Ljava/lang/String;)V
-	native	nativeSetMaxVideoResolution	(Ljava/lang/String;JJ)V
-	native	nativeSetPlaybackRegistrationListener	(Lcom/spotify/coremediarenderer/bridge/PlaybackRegistrationListener;)V
-	native	nativeSetPlayerSurfaceSize	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIF)V
-	native	nativeSetRenderTarget	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/view/Surface;)V
-	native	nativeSetVideoQualityListener	(Lcom/spotify/coremediarenderer/bridge/CmrVideoQualityCallback;)V
 class	com/spotify/coremediarenderer/bridge/CmrVideoQualityCallback
 interface	com/spotify/coremediarenderer/bridge/NativeCmrBridge
 interface	com/spotify/coremediarenderer/bridge/PlaybackRegistrationListener
 class	com/spotify/coremediarenderer/videosinkimpl/NativeVideoSinkImpl
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	static-native	create	(Landroid/view/Surface;)Lcom/spotify/coremediarenderer/videosinkimpl/NativeVideoSinkImpl;
 	static-native	nativeIsPlaceholderSurfaceSupported	()Z
@@ -235,25 +205,11 @@ interface	com/spotify/cosmos/cosmosimpl/Scheduler
 	method	post	(Ljava/lang/Runnable;)V
 interface	com/spotify/esperanto/esperanto/CoroutineCancellable
 interface	com/spotify/esperanto/esperanto/CoroutineTransport
-interface	com/spotify/esperanto/esperanto/Transport
 class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
 	native	internalCancel	()V
-class	com/spotify/esperanto/esperantoimpl/NativeObserver
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	handleOnNext	(Ljava/lang/Object;)V
-	native	onSubscribe	(Lio/reactivex/rxjava3/disposables/Disposable;)V
-class	com/spotify/esperanto/esperantoimpl/NativeSingleObserver
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	handleOnError	(Ljava/lang/Throwable;)V
-	native	handleOnSuccess	(Ljava/lang/Object;)V
-	native	onSubscribe	(Lio/reactivex/rxjava3/disposables/Disposable;)V
 interface	com/spotify/esperanto/esperantoimpl/SingleCallback
 	method	resume	([B)V
 	method	setCancellable	(Lcom/spotify/esperanto/esperanto/CoroutineCancellable;)V
@@ -275,7 +231,7 @@ class	com/spotify/jvm/jni/NativeCrashDiagnostics
 	static-native	crash	()V
 class	com/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	static-native	create	(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;
 	static-native	noop	()Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;
@@ -285,11 +241,9 @@ class	com/spotify/logging/logging/Logging
 class	com/spotify/native_crypto/NativeCryptoProvider
 class	com/spotify/offline/NativeForegroundObserver
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	onForeground	(Z)V
-class	com/spotify/offline/NativeForegroundProvider
-class	com/spotify/offline/NativeOfflinePluginRegistry
 class	com/spotify/performancesdk/observationplatform/impl/SeqlockNative
 	static-native	loadSequenceAcquire	(J)I
 	static-native	storeSequenceRelease	(JI)V
@@ -316,32 +270,16 @@ class	com/spotify/platform/os/CpuFeatures
 	static-native	getCpuFeatures	()J
 class	com/spotify/platform/os/SteadyClock
 	static-native	getTimeSinceEpochMs	()J
-class	com/spotify/playtelemetry/playbackoopsinstrumentationimpl/PlaybackOopsBridge
-	static-method	onPlaybackInstrumentationEvent	(IIJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
 interface	com/spotify/prefs/prefs/Prefs
 interface	com/spotify/remoteconfig/NativeRemoteConfig
-class	com/spotify/remoteconfig/NativeRemoteConfigImpl
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	getTransportToNative	()Lcom/spotify/esperanto/esperanto/Transport;
-	static-native	createInternal	(Lcom/spotify/esperanto/esperanto/Transport;)Lcom/spotify/remoteconfig/NativeRemoteConfigImpl;
 interface	com/spotify/settings/settings/SettingsDelegate
 class	com/spotify/settings/settingsimpl/NativeSettings
 	field	nThis	J
-	method	<init>	()V
+	constructor	<init>	()V
 	native	destroy	()V
 	native	enterAuthenticatedScope	(Lcom/spotify/core/corefull/NativeFullAuthenticatedScope;Lcom/spotify/connectivity/auth/NativeSession;)V
 	native	exitAuthenticatedScope	()V
 	native	setDelegate	(Lcom/spotify/settings/settings/SettingsDelegate;)V
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Ljava/lang/String;)Lcom/spotify/settings/settingsimpl/NativeSettings;
-interface	io/reactivex/rxjava3/core/Emitter
-	method	onNext	(Ljava/lang/Object;)V
-interface	io/reactivex/rxjava3/core/SingleEmitter
-	method	onSuccess	(Ljava/lang/Object;)V
-	method	setCancellable	(Lio/reactivex/rxjava3/functions/Cancellable;)V
-interface	io/reactivex/rxjava3/disposables/Disposable
-interface	io/reactivex/rxjava3/functions/Cancellable
-	method	cancel	()V
 class	spotify/connectivity/http/proto/ConnectionMetrics
 	method	toByteArray	()[B

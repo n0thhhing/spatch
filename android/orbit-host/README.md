@@ -8,7 +8,7 @@ Build from the repository root with JDK 21, Python 3, Android SDK platform 35, a
 android/orbit-host/build.sh /path/to/split_config.arm64_v8a.apk
 ```
 
-The build writes `dist/orbit-host.apk` after checking its signature, alignment, ZIP entries, and Orbit library bytes. The library is the sole Spotify input. `jni-abi.tsv` records the JVM names and descriptors Orbit looks up during initialization. The build generates Java declarations from that table and compiles them alongside the host's Java callbacks.
+The build writes `dist/orbit-host.apk` after checking its signature, alignment, ZIP entries, and Orbit library bytes. The library is the sole Spotify input. The host build caches checksum-pinned RxJava and Reactive Streams dependencies from Maven Central. `jni-abi.tsv` records the JVM names and descriptors Orbit looks up during initialization. The build generates Java declarations from that table and compiles them alongside the host's Java callbacks.
 
 Run the complete verification against an ARM64 emulator with airplane mode enabled and Wi-Fi disabled. The verifier builds and installs the host, then checks two cold launches and one warm launch retained in the same Android process.
 
@@ -23,6 +23,18 @@ Orbit’s OAuth setup receives the synthetic result in memory. The native Espera
 Within each authenticated scope, two Esperanto `ProductState/SubValues` subscriptions receive the session’s product state. The probe releases the first subscription and applies a temporary override to the host-owned key. The second subscription observes the override and its removal. The released callback receives no further events, and `GetValues` confirms the restored value. Both routes return Cosmos 404 before each authenticated scope opens and after it closes.
 
 Orbit’s credential store must have no current credential and zero saved usernames through the exchanges, between sessions and accounts, and after application scope shutdown. The activity reports success after teardown. The host derives its test client ID from `spatch.orbit` and generates its device ID per run. It simulates reachability inside Orbit during each exchange. The APK requests no Android internet permission, and the bridge serves the fixture replies in process.
+
+## Offline native playback
+
+The first mock session indexes a private copy of an original four-second, 440 Hz MP3 fixture through Orbit’s `LocalFiles` service. The probe requests the indexed track through native `ContextPlayer/Play`. Orbit drives the host’s Android MP3 decoder and Java `AudioTrack` sink. The verifier requires advancing audio output with nonzero PCM, then the host pauses playback and checks that the playback scope releases the output before the next session.
+
+Regenerate the local fixture with FFmpeg from the repository root.
+
+```sh
+ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=4' \
+  -c:a libmp3lame -b:a 64k -metadata title=Tone -metadata artist=Spatch -metadata album=Fixture \
+  android/orbit-host/assets/orbit-tone.mp3
+```
 
 ## Live browser playback
 
