@@ -20,6 +20,10 @@ final class PlayProbe {
         Disposable errors = player.callStream(PLAYER, "GetError", new byte[0])
                 .subscribe(bytes -> Log.i(TAG, "player error " + printable(bytes)),
                         error -> Log.w(TAG, "error stream failed", error));
+        // Connect decides whether this device plays locally (StateResponse.should_use_local_playback).
+        Disposable connect = player.callStream("spotify.connect.esperanto.proto.ConnectService", "State", new byte[0])
+                .subscribe(bytes -> Log.i(TAG, "connect state " + hex(bytes) + " " + printable(bytes)),
+                        error -> Log.w(TAG, "connect state failed", error));
         try {
             byte[] reply = player.callSingle(PLAYER, "Play", playRequest(uri)).blockingGet();
             // ResponseWithReasons: field 1 is the error enum (absent means OK), field 2 the reasons text.
@@ -30,6 +34,7 @@ final class PlayProbe {
         } finally {
             state.dispose();
             errors.dispose();
+            connect.dispose();
         }
     }
 
@@ -65,6 +70,12 @@ final class PlayProbe {
         byte[] out = java.util.Arrays.copyOf(a, a.length + b.length);
         System.arraycopy(b, 0, out, a.length, b.length);
         return out;
+    }
+
+    private static String hex(byte[] bytes) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < Math.min(bytes.length, 64); i++) out.append(String.format("%02x", bytes[i]));
+        return out.toString();
     }
 
     // Shows the readable runs (URIs, reasons) of a proto without a schema.
