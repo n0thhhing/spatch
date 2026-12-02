@@ -1,7 +1,7 @@
 package com.spotify.core.http;
 
 // Hand-written so the getters exist: Orbit constructs this (url, method, headers, body) and the delegate reads
-// it. Headers are a raw byte block of CRLF-separated "Name: Value" lines.
+// it. Headers are a byte block of NUL-terminated name/value pairs (NativeHelpers encoding).
 public final class HttpRequest {
     private final String url;
     private final String method;

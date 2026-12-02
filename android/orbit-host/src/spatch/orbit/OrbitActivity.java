@@ -19,16 +19,17 @@ public final class OrbitActivity extends Activity {
         setContentView(content);
 
         String deviceId = getIntent() == null ? null : getIntent().getStringExtra("deviceId");
+        String playUri = getIntent() == null ? null : getIntent().getStringExtra("play");
         status.setText("Starting Orbit…");
-        new Thread(() -> probe(status, deviceId), "Orbit bootstrap").start();
+        new Thread(() -> probe(status, deviceId, playUri), "Orbit bootstrap").start();
     }
 
-    private void probe(TextView status, String deviceId) {
+    private void probe(TextView status, String deviceId, String playUri) {
         try {
             System.loadLibrary("orbit-jni-spotify");
             Log.i(TAG, "Orbit JNI loaded");
             if (deviceId != null && !deviceId.isEmpty()) {
-                String result = AuthProbe.run(getApplicationContext(), deviceId);
+                String result = AuthProbe.run(getApplicationContext(), deviceId, playUri);
                 Log.i(TAG, "Orbit auth probe. " + result);
                 show(status, "Orbit authenticated probe\n\n" + result);
             } else {

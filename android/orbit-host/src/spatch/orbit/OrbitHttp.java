@@ -69,20 +69,20 @@ public final class OrbitHttp implements HttpConnectionFactory {
         }
 
         private static void applyHeaders(HttpURLConnection c, byte[] headers) {
-            if (headers == null || headers.length == 0) return;
-            for (String line : new String(headers, StandardCharsets.UTF_8).split("\r\n")) {
-                int colon = line.indexOf(':');
-                if (colon > 0) c.addRequestProperty(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+            // Request headers arrive in the NativeHelpers "name\0value\0" encoding (Spotify decodes them the same way).
+            for (java.util.Map.Entry<String, String> header : com.spotify.jvm.jni.NativeHelpers.byteArrayToMap(headers).entrySet()) {
+                c.addRequestProperty(header.getKey(), header.getValue());
             }
         }
 
+        // Response headers go back as OkHttp Headers.toString() text, one "Name: value" per line, as Spotify sends them.
         private static String formatHeaders(HttpURLConnection c) {
             StringBuilder out = new StringBuilder();
             for (int i = 0; ; i++) {
                 String key = c.getHeaderFieldKey(i);
                 String value = c.getHeaderField(i);
                 if (value == null) break;
-                if (key != null) out.append(key).append(": ").append(value).append("\r\n");
+                if (key != null) out.append(key).append(": ").append(value).append('\n');
             }
             return out.toString();
         }

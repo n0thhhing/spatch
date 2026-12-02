@@ -137,6 +137,7 @@ class	com/spotify/connectivity/NativeConnectivityPolicyProviderObserver
 	native	connectivityPolicyChanged	(Lcom/spotify/connectivity/ConnectivityPolicy;Lcom/spotify/connectivity/ConnectivityPolicy;)V
 	native	destroy	()V
 class	com/spotify/connectivity/NativeRunnable
+	implements	java/lang/Runnable
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -291,30 +292,11 @@ class	com/spotify/coremediarenderer/videosinkimpl/NativeVideoSinkImpl
 	static-native	create	(Landroid/view/Surface;)Lcom/spotify/coremediarenderer/videosinkimpl/NativeVideoSinkImpl;
 	static-native	nativeIsPlaceholderSurfaceSupported	()Z
 	static-native	nativeSetVsyncTiming	(JJ)V
-interface	com/spotify/cosmos/cosmos/Lifetime
-class	com/spotify/cosmos/cosmos/Request
-	field	action	Ljava/lang/String;
-	field	body	[B
-	field	headers	Ljava/util/Map;
-	field	uri	Ljava/lang/String;
-interface	com/spotify/cosmos/cosmos/ResolveCallback
-class	com/spotify/cosmos/cosmos/Response
-	method	<init>	(ILjava/lang/String;Ljava/util/Map;[B)V
-class	com/spotify/cosmos/cosmosimpl/NativeLifetime
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-class	com/spotify/cosmos/cosmosimpl/NativeRunnable
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	internalRun	()V
 interface	com/spotify/cosmos/cosmosimpl/Scheduler
 	method	isOnSchedulerThread	()Z
 	method	post	(Ljava/lang/Runnable;)V
 interface	com/spotify/esperanto/esperanto/CoroutineCancellable
 interface	com/spotify/esperanto/esperanto/CoroutineTransport
-interface	com/spotify/esperanto/esperanto/Transport
 class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
 	field	nThis	J
 	method	<init>	()V

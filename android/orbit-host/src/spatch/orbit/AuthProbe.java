@@ -31,7 +31,7 @@ import java.util.concurrent.FutureTask;
 final class AuthProbe {
     private AuthProbe() {}
 
-    static synchronized String run(Context context, String deviceId) throws Exception {
+    static synchronized String run(Context context, String deviceId, String playUri) throws Exception {
         NativeClassLoader.setClassLoader(AuthProbe.class.getClassLoader());
         File cache = directory(context.getCacheDir(), "orbit-auth");
         File settings = directory(context.getNoBackupFilesDir(), "orbit-auth");
@@ -202,6 +202,10 @@ final class AuthProbe {
                             scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
                             null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
+            if (playUri != null) {
+                android.util.Log.i("SpatchOrbit", "full scope ok; playing " + playUri);
+                return "FULL SCOPE CREATED. " + PlayProbe.run(new RouterTransport(thread, router), playUri, 45_000);
+            }
             return "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
                     + " (crypto " + (crypto != null) + ", product state " + productState.size() + " keys)";
 
