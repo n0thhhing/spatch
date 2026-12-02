@@ -23,3 +23,24 @@ Orbit’s OAuth setup receives the synthetic result in memory. The native Espera
 Within each authenticated scope, two Esperanto `ProductState/SubValues` subscriptions receive the session’s product state. The probe releases the first subscription and applies a temporary override to the host-owned key. The second subscription observes the override and its removal. The released callback receives no further events, and `GetValues` confirms the restored value. Both routes return Cosmos 404 before each authenticated scope opens and after it closes.
 
 Orbit’s credential store must have no current credential and zero saved usernames through the exchanges, between sessions and accounts, and after application scope shutdown. The activity reports success after teardown. The host derives its test client ID from `spatch.orbit` and generates its device ID per run. It simulates reachability inside Orbit during each exchange. The APK requests no Android internet permission, and the bridge serves the fixture replies in process.
+
+## Live browser playback
+
+The live harness runs in Chrome on an internet-connected ARM64 emulator with protected playback support. It signs in through the registered Spotify Developer app with Authorization Code with PKCE and uses Spotify’s Web Playback SDK to create an emulator playback device. The browser loads the SDK from Spotify at runtime. The Android APK remains the offline JNI probe.
+
+Enable Web API and Web Playback SDK for the developer app and register `http://127.0.0.1:43877/callback` as a redirect URI. Playback requires a Spotify Premium account. In Development Mode, Spotify also requires active Premium for the app owner and limits access to the app’s allowed users. [Spotify app settings](https://developer.spotify.com/documentation/web-api/concepts/apps) · [Development Mode](https://developer.spotify.com/documentation/web-api/concepts/quota-modes) · [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk)
+
+Start the loopback server with the app’s public Client ID, then forward the same port from the emulator and open the page in Chrome.
+
+```sh
+ORBIT_SPOTIFY_CLIENT_ID=<public-client-id> python3 android/orbit-host/live/serve.py
+```
+
+```sh
+adb -s <emulator-serial> reverse tcp:43877 tcp:43877
+adb -s <emulator-serial> shell am start -a android.intent.action.VIEW -d http://127.0.0.1:43877/ -p com.android.chrome
+```
+
+Sign in on Spotify’s page, return to Orbit, and connect the browser. Enter a Spotify track link or URI and tap **Play on this device**. The track and advancing position show the SDK’s actual playback state. OAuth tokens stay in browser memory during the session. The loopback server serves the page and public app configuration, with request logging disabled for the callback.
+
+Run the authorization tests with `node --test android/orbit-host/live/auth.test.mjs`.
