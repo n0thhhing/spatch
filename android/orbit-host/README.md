@@ -26,7 +26,7 @@ Orbit’s credential store must have no current credential and zero saved userna
 
 ## Offline native playback
 
-The first mock session indexes a private copy of an original four-second, 440 Hz MP3 fixture through Orbit’s `LocalFiles` service. The probe requests the indexed track through native `ContextPlayer/Play`. Orbit drives the host’s Android MP3 decoder and Java `AudioTrack` sink. The verifier requires advancing audio output with nonzero PCM, then the host pauses playback and checks that the playback scope releases the output before the next session.
+The first mock session indexes a private copy of an original four-second, 440 Hz MP3 fixture through Orbit’s `LocalFiles` service. The probe requests the indexed track through native `ContextPlayer/Play`. Orbit drives the host’s Android MP3 decoder and Java `AudioTrack` sink. The verifier observes native player state and requires AudioTrack to hold its position during pause and advance after resume. It seeks to 2 seconds and back to the beginning, checking the native reported position and the decoder’s selected MP3 sample in each direction. After the rewind, it verifies nearly four seconds of nonzero PCM output and checks that the playback scope releases the output before the next session.
 
 Regenerate the local fixture with FFmpeg from the repository root.
 

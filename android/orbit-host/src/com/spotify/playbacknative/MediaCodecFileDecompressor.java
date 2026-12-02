@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 public final class MediaCodecFileDecompressor {
     private static final int WAIT_US = 10_000;
+    private static volatile long lastSeekSampleUs = -1;
     private final File cache;
     private long nThis;
     private MediaExtractor source;
@@ -99,7 +100,12 @@ public final class MediaCodecFileDecompressor {
         decoder.flush();
         inputEnded = false;
         outputEnded = false;
+        lastSeekSampleUs = source.getSampleTime();
     }
+
+    public static void resetSeekObservation() { lastSeekSampleUs = -1; }
+
+    public static long lastSeekSampleUs() { return lastSeekSampleUs; }
 
     public void destroy() {
         if (decoder != null) {

@@ -168,6 +168,22 @@ public final class AudioDriver {
 
     public static boolean isOutputOpen() { return active != null; }
 
+    public static boolean isOutputPaused() {
+        AudioDriver driver = active;
+        if (driver == null) return false;
+        synchronized (driver) {
+            return driver.output != null && driver.output.getPlayState() == AudioTrack.PLAYSTATE_PAUSED;
+        }
+    }
+
+    public static int playbackHeadFrames() {
+        AudioDriver driver = active;
+        if (driver == null) return -1;
+        synchronized (driver) {
+            return driver.output == null ? -1 : driver.observePosition();
+        }
+    }
+
     public static void resetObservation() { rendered.set(0); }
 
     public static int renderedSignalFrames() {

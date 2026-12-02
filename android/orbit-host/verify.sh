@@ -23,6 +23,7 @@ fi
 "$here/build.sh" "$2"
 adb_device install -r "$here/../../dist/orbit-host.apk"
 played='Orbit played the local test track through AudioTrack'
+controls='Orbit (pause|resume|seek) verified'
 verified='Both mock accounts verified separate Login5, OAuth and ProductState sessions.'
 previous_pid=''
 for launch in cold warm cold; do
@@ -48,13 +49,16 @@ for launch in cold warm cold; do
         fi
         count=$(printf '%s\n' "$events" | grep -Fc "$verified" || true)
         play_count=$(printf '%s\n' "$events" | grep -Fc "$played" || true)
-        if [[ $count == "$expected" && $play_count == "$expected" ]]; then break; fi
+        control_count=$(printf '%s\n' "$events" | grep -Ec "$controls" || true)
+        if [[ $count == "$expected" && $play_count == "$expected" && $control_count == $((3 * expected)) ]]; then
+            break
+        fi
         sleep 0.25
     done
-    if [[ $count != "$expected" || $play_count != "$expected" ]]; then
+    if [[ $count != "$expected" || $play_count != "$expected" || $control_count != $((3 * expected)) ]]; then
         printf '%s\n' "$events" >&2
         echo "The $launch launch did not complete the offline probe." >&2
         exit 1
     fi
-    printf '%s\n' "$events" | grep -F -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -4
+    printf '%s\n' "$events" | grep -E -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -7
 done

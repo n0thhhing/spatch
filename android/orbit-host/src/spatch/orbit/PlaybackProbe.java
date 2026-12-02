@@ -26,6 +26,7 @@ import com.spotify.offline.NativeForegroundProvider;
 import com.spotify.offline.NativeOfflinePluginRegistry;
 import com.spotify.prefs.prefsimpl.NativePrefs;
 import com.spotify.playbacknative.AudioDriver;
+import com.spotify.playbacknative.MediaCodecFileDecompressor;
 import com.spotify.remoteconfig.NativeRemoteConfigImpl;
 import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
@@ -39,7 +40,10 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 final class PlaybackProbe {
@@ -50,6 +54,9 @@ final class PlaybackProbe {
     private static final int DURATION = 4;
     private static final int MEDIA_STORE_SOURCE = 5;
     private static final int MINIMUM_RENDERED_FRAMES = 175_000;
+    private static final byte[] EMPTY = new byte[0];
+    private static final int FRAMES_PER_TENTH_SECOND = 4_410;
+    private static final int FORWARD_SEEK_MS = 2_000;
     private static final String VERIFIED = "Orbit played the local test track through AudioTrack";
     private static final String TRACK = "spotify:local:" + ARTIST + ":" + ALBUM + ":" + TITLE + ":" + DURATION;
     private static final String LOCAL_FILES = "sp://esperanto/spotify.local_files_esperanto.proto.LocalFiles/";
@@ -153,22 +160,131 @@ final class PlaybackProbe {
         if (!indexed) throw new IOException("Orbit did not index the private local test track");
 
         AudioDriver.resetObservation();
-        try {
-            if (send(thread, router, PLAYER + "Play", playRequest()).length != 0) {
-                throw new IOException("Orbit rejected the local play request");
+        try (PlayerStates states = new PlayerStates(thread, router)) {
+            try {
+                command(thread, router, "Play", playRequest());
+                states.await("initial playback", PlayerState::playing);
+                awaitAudio("initial playback", () -> AudioDriver.renderedSignalFrames() >= 22_050);
+
+                command(thread, router, "Pause", EMPTY);
+                PlayerState paused = states.await("pause", state -> state.paused);
+                awaitAudio("pause", AudioDriver::isOutputPaused);
+                // Android may finish frames already sent to the device after it reports PAUSED.
+                Thread.sleep(100);
+                int heldFrame = AudioDriver.playbackHeadFrames();
+                Thread.sleep(250);
+                int afterHold = AudioDriver.playbackHeadFrames();
+                if (heldFrame < 0 || !AudioDriver.isOutputPaused() || afterHold != heldFrame) {
+                    throw new IOException("AudioTrack did not stay paused at frame " + heldFrame + " (now " + afterHold + ")");
+                }
+                Log.i(TAG, "Orbit pause verified at " + paused.positionMs + " ms with a stationary playback head");
+
+                command(thread, router, "Resume", EMPTY);
+                PlayerState resumed = states.await("resume", state -> state.playing()
+                        && state.positionMs >= 250 && state.positionMs <= 1_000);
+                awaitAudio("resume", () -> AudioDriver.playbackHeadFrames() >= heldFrame + FRAMES_PER_TENTH_SECOND);
+                Log.i(TAG, "Orbit resume verified at " + resumed.positionMs + " ms with an advancing playback head");
+
+                PlayerState forward = seek(thread, router, states, FORWARD_SEEK_MS);
+                PlayerState rewind = seek(thread, router, states, 0);
+                Log.i(TAG, "Orbit seek verified from " + resumed.positionMs + " ms to "
+                        + forward.positionMs + " ms and back to " + rewind.positionMs + " ms");
+
+                awaitAudio("playback after seek", () -> AudioDriver.renderedSignalFrames() >= MINIMUM_RENDERED_FRAMES);
+                Log.i(TAG, VERIFIED + " (" + AudioDriver.renderedSignalFrames() + " PCM frames)");
+            } finally {
+                send(thread, router, PLAYER + "Pause", EMPTY);
             }
-            long timeout = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-            int rendered;
-            do {
-                Thread.sleep(20);
-                rendered = AudioDriver.renderedSignalFrames();
-            } while (rendered < MINIMUM_RENDERED_FRAMES && System.nanoTime() < timeout);
-            if (rendered < MINIMUM_RENDERED_FRAMES) {
-                throw new IOException("AudioTrack rendered only " + rendered + " frames of the local track");
+        }
+    }
+
+    private static PlayerState seek(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStates states, int targetMs) throws Exception {
+        MediaCodecFileDecompressor.resetSeekObservation();
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        ProbeProto.number(request, 3, targetMs);
+        command(thread, router, "SeekTo", request.toByteArray());
+        String phase = "seek to " + targetMs + " ms";
+        PlayerState state = states.await(phase, event -> event.playing() && event.positionMs >= 0
+                && Math.abs(event.positionMs - targetMs) <= 150);
+        awaitAudio(phase + " in the decoder", () -> {
+            long sampleUs = MediaCodecFileDecompressor.lastSeekSampleUs();
+            return sampleUs >= 0 && Math.abs(sampleUs - TimeUnit.MILLISECONDS.toMicros(targetMs)) <= 55_000;
+        });
+        return state;
+    }
+
+    private static void awaitAudio(String phase, BooleanSupplier ready) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+        while (!ready.getAsBoolean()) {
+            if (System.nanoTime() >= deadline) {
+                throw new IOException("Android audio output did not confirm " + phase);
             }
-            Log.i(TAG, VERIFIED + " (" + rendered + " PCM frames)");
-        } finally {
-            send(thread, router, PLAYER + "Pause", new byte[0]);
+            Thread.sleep(20);
+        }
+    }
+
+    private static void command(NativeTimerManagerThreadImpl thread, NativeRouter router, String method, byte[] payload)
+            throws Exception {
+        byte[] response = send(thread, router, PLAYER + method, payload);
+        long error = ProbeProto.numberOrZero(response, 1);
+        if (error != 0) throw new IOException("Orbit " + method + " returned player error " + error);
+    }
+
+    private static final class PlayerStates implements AutoCloseable, ResolveCallback {
+        private final NativeTimerManagerThreadImpl thread;
+        private final NativeLifetime lifetime;
+        private final LinkedBlockingQueue<Object> replies = new LinkedBlockingQueue<>();
+
+        PlayerStates(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
+            this.thread = thread;
+            lifetime = (NativeLifetime) Objects.requireNonNull(onCore(thread,
+                    () -> router.resolve(new Request("SUB", PLAYER + "GetState", EMPTY), this)),
+                    "Orbit did not subscribe to player state");
+        }
+
+        @Override public void onError(Throwable error) { replies.add(error); }
+        @Override public void onResolved(Response response) { replies.add(response); }
+
+        PlayerState await(String phase, Predicate<PlayerState> matches) throws Exception {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            for (long remaining = deadline - System.nanoTime(); remaining > 0;
+                    remaining = deadline - System.nanoTime()) {
+                Object reply = replies.poll(remaining, TimeUnit.NANOSECONDS);
+                if (reply == null) break;
+                if (reply instanceof Throwable) throw new IOException("Orbit player state failed", (Throwable) reply);
+                Response response = (Response) reply;
+                if (response.status != 200) throw new IOException("Orbit GetState returned " + response.status);
+                PlayerState state = PlayerState.read(response.body == null ? EMPTY : response.body);
+                if (state != null && matches.test(state)) return state;
+            }
+            throw new IOException("Orbit player state did not confirm " + phase);
+        }
+
+        @Override public void close() throws Exception { runOnCore(thread, lifetime::destroy); }
+    }
+
+    private static final class PlayerState {
+        final long positionMs;
+        final boolean playing;
+        final boolean paused;
+
+        private PlayerState(long positionMs, boolean playing, boolean paused) {
+            this.positionMs = positionMs;
+            this.playing = playing;
+            this.paused = paused;
+        }
+
+        boolean playing() { return playing && !paused; }
+
+        static PlayerState read(byte[] message) throws IOException {
+            byte[] providedTrack = ProbeProto.optionalBytes(message, 7);
+            if (providedTrack == null) return null;
+            byte[] track = ProbeProto.bytes(providedTrack, 1);
+            if (!TRACK.equals(new String(ProbeProto.bytes(track, 1), StandardCharsets.UTF_8))) return null;
+            byte[] position = ProbeProto.optionalBytes(message, 11);
+            return new PlayerState(position == null ? -1 : ProbeProto.numberOrZero(position, 1),
+                    ProbeProto.numberOrZero(message, 13) != 0, ProbeProto.numberOrZero(message, 14) != 0);
         }
     }
 

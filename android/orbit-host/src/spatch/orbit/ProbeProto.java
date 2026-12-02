@@ -29,6 +29,15 @@ final class ProbeProto {
         return (long) readField(message, field, 0);
     }
 
+    static byte[] optionalBytes(byte[] message, int field) throws IOException {
+        return (byte[]) findField(message, field, 2);
+    }
+
+    static long numberOrZero(byte[] message, int field) throws IOException {
+        Long value = (Long) findField(message, field, 0);
+        return value == null ? 0 : value;
+    }
+
     static byte[] onlyMessage(byte[] message, int field) throws IOException {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(message));
         if (readVarint(input) != ((field << 3) | 2)) throw new IOException("Unexpected protobuf result");
@@ -52,6 +61,12 @@ final class ProbeProto {
     }
 
     private static Object readField(byte[] message, int field, int wire) throws IOException {
+        Object value = findField(message, field, wire);
+        if (value == null) throw new IOException("Missing protobuf field " + field);
+        return value;
+    }
+
+    private static Object findField(byte[] message, int field, int wire) throws IOException {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(message));
         while (input.available() > 0) {
             long tag = readVarint(input);
@@ -63,12 +78,18 @@ final class ProbeProto {
             if (kind == 0) {
                 readVarint(input);
             } else if (kind == 2) {
-                input.skipBytes(readLength(input));
+                skip(input, readLength(input));
+            } else if (kind == 1 || kind == 5) {
+                skip(input, kind == 1 ? 8 : 4);
             } else {
                 throw new IOException("Unsupported protobuf wire type " + kind);
             }
         }
-        throw new IOException("Missing protobuf field " + field);
+        return null;
+    }
+
+    private static void skip(DataInputStream input, int length) throws IOException {
+        if (input.skipBytes(length) != length) throw new IOException("Truncated protobuf field");
     }
 
     private static byte[] readBytes(DataInputStream input) throws IOException {
