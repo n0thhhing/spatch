@@ -82,7 +82,7 @@ fi
     --v1-signing-enabled false --v4-signing-enabled false --out "$work/orbit-host.apk" "$work/aligned.apk"
 "$bt/apksigner" verify "$work/orbit-host.apk"
 "$bt/zipalign" -c -P 16 4 "$work/orbit-host.apk"
-diff -u <(printf '%s\n' AndroidManifest.xml assets/orbit-tone.mp3 classes.dex "$lib" resources.arsc) \
+diff -u <(printf '%s\n' AndroidManifest.xml assets/orbit-high-tone.mp3 assets/orbit-tone.mp3 classes.dex "$lib" resources.arsc) \
     <(unzip -Z1 "$work/orbit-host.apk" | LC_ALL=C sort)
 cmp "$work/$lib" <(unzip -p "$work/orbit-host.apk" "$lib")
 

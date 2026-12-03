@@ -48,7 +48,6 @@ import java.util.stream.Stream;
 
 final class PlaybackProbe {
     private static final String TAG = "SpatchOrbit";
-    private static final String TITLE = "Tone";
     private static final String ARTIST = "Spatch";
     private static final String ALBUM = "Fixture";
     private static final int DURATION = 4;
@@ -58,13 +57,30 @@ final class PlaybackProbe {
     private static final int FRAMES_PER_TENTH_SECOND = 4_410;
     private static final int FORWARD_SEEK_MS = 2_000;
     private static final String VERIFIED = "Orbit played the local test track through AudioTrack";
-    private static final String TRACK = "spotify:local:" + ARTIST + ":" + ALBUM + ":" + TITLE + ":" + DURATION;
     private static final String LOCAL_FILES = "sp://esperanto/spotify.local_files_esperanto.proto.LocalFiles/";
+    private static final String QUEUE_DELIMITER = "spotify:delimiter";
     private static final String PLAYER = "sp://esperanto/spotify.player.esperanto.proto.ContextPlayer/";
     private final Context context;
     private final File cache;
     private final NativePrefs prefs;
     private final NativeApplicationScopeImpl core;
+
+    private enum FixtureTrack {
+        TONE("Tone", "orbit-tone.mp3", 440),
+        HIGH_TONE("HighTone", "orbit-high-tone.mp3", 880);
+
+        final String title;
+        final String asset;
+        final int frequency;
+        final String uri;
+
+        FixtureTrack(String title, String asset, int frequency) {
+            this.title = title;
+            this.asset = asset;
+            this.frequency = frequency;
+            uri = "spotify:local:" + ARTIST + ":" + ALBUM + ":" + title + ":" + DURATION;
+        }
+    }
 
     PlaybackProbe(Context context, File cache, NativePrefs prefs, NativeApplicationScopeImpl core) {
         this.context = context;
@@ -77,12 +93,14 @@ final class PlaybackProbe {
             NativeApplicationScope scope, NativeSession session, NativeAuthenticatedScope authenticated,
             NativeFileIO files, String username, String clientId, String deviceId) throws Exception {
         Path workspace = Files.createTempDirectory(cache.toPath(), "orbit-playback-");
-        Path track = workspace.resolve("orbit-tone.mp3");
         try {
-            try (InputStream fixture = context.getAssets().open("orbit-tone.mp3")) {
-                Files.copy(fixture, track);
+            for (FixtureTrack track : FixtureTrack.values()) {
+                try (InputStream fixture = context.getAssets().open(track.asset)) {
+                    Files.copy(fixture, workspace.resolve(track.asset));
+                }
             }
-            verify(thread, router, connectivity, scope, session, authenticated, files, username, clientId, deviceId, track.toFile());
+            verify(thread, router, connectivity, scope, session, authenticated, files,
+                    username, clientId, deviceId, workspace.toFile());
         } finally {
             try (Stream<Path> paths = Files.walk(workspace)) {
                 for (Path path : paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) {
@@ -94,29 +112,29 @@ final class PlaybackProbe {
 
     private void verify(NativeTimerManagerThreadImpl thread, NativeRouter router, NativeConnectivityManager connectivity,
             NativeApplicationScope scope, NativeSession session, NativeAuthenticatedScope authenticated,
-            NativeFileIO files, String username, String clientId, String deviceId, File track) throws Exception {
+            NativeFileIO files, String username, String clientId, String deviceId, File workspace) throws Exception {
         Transport idle = new OfflineTransport(null);
         Transport location = new OfflineTransport(new byte[]{8, 2});
         NativeRemoteConfigImpl config = Objects.requireNonNull(onCore(thread,
                 () -> NativeRemoteConfigImpl.createInternal(idle)), "Orbit did not create remote config");
         try {
             NativeUserDirectoryManagerImpl directory = Objects.requireNonNull(onCore(thread,
-                    () -> NativeUserDirectoryManagerImpl.create(username, track.getParent(), track.getParent())),
+                    () -> NativeUserDirectoryManagerImpl.create(username, workspace.getPath(), workspace.getPath())),
                     "Orbit did not create the fixture user directory");
             try {
                 NativeLocalFilesDelegate local = Objects.requireNonNull(onCore(thread,
-                        () -> NativeLocalFilesDelegate.create(context, new LocalReader(track), new NoArtwork())),
+                        () -> NativeLocalFilesDelegate.create(context, new LocalReader(workspace), new NoArtwork())),
                         "Orbit did not create the local file delegate");
                 try {
                     FullAuthenticatedScopeConfiguration fullConfig = new FullAuthenticatedScopeConfiguration(
-                            clientId, deviceId, track.getParent(), track.getParent());
+                            clientId, deviceId, workspace.getPath(), workspace.getPath());
                     NativeFullAuthenticatedScopeImpl full = Objects.requireNonNull(onCore(thread,
                             () -> NativeFullAuthenticatedScopeImpl.create(thread, router, prefs, config, connectivity,
                                     scope, session, authenticated, core, local, directory, fullConfig,
                                     new NativeOfflinePluginRegistry(), new NativeForegroundProvider(), files,
                                     null, location, idle, idle, null)), "Orbit did not create the playback scope");
                     try {
-                        play(thread, router, track);
+                        play(thread, router, workspace);
                     } finally {
                         runOnCore(thread, () -> {
                             try {
@@ -140,34 +158,26 @@ final class PlaybackProbe {
         }
     }
 
-    private static void play(NativeTimerManagerThreadImpl thread, NativeRouter router, File track) throws Exception {
+    private static void play(NativeTimerManagerThreadImpl thread, NativeRouter router, File workspace) throws Exception {
         ByteArrayOutputStream source = new ByteArrayOutputStream();
         ProbeProto.number(source, 1, MEDIA_STORE_SOURCE);
         ProbeProto.number(source, 2, 1);
         send(thread, router, LOCAL_FILES + "MutateDefaultSource", source.toByteArray());
         send(thread, router, LOCAL_FILES + "NotifyDefaultSources", new byte[0]);
 
-        ByteArrayOutputStream query = new ByteArrayOutputStream();
-        string(query, 1, TRACK);
-        boolean indexed = false;
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        do {
-            byte[] path = send(thread, router, LOCAL_FILES + "GetLocalFilePath", query.toByteArray());
-            indexed = path.length > 0 && track.getPath().equals(
-                    new String(ProbeProto.onlyMessage(path, 1), StandardCharsets.UTF_8));
-            if (!indexed) Thread.sleep(25);
-        } while (!indexed && System.nanoTime() < deadline);
-        if (!indexed) throw new IOException("Orbit did not index the private local test track");
+        for (FixtureTrack track : FixtureTrack.values()) verifyIndexed(thread, router, workspace, track);
 
         AudioDriver.resetObservation();
-        try (PlayerStates states = new PlayerStates(thread, router)) {
+        try (PlayerStream<PlayerState> states = new PlayerStream<>(thread, router, "GetState", PlayerState::read);
+                PlayerStream<QueueState> queue = new PlayerStream<>(thread, router, "GetQueue", QueueState::read)) {
             try {
                 command(thread, router, "Play", playRequest());
-                states.await("initial playback", PlayerState::playing);
+                states.await("initial playback", state -> state.playing(FixtureTrack.TONE));
+                verifyQueueAndSkip(thread, router, states, queue);
                 awaitAudio("initial playback", () -> AudioDriver.renderedSignalFrames() >= 22_050);
 
                 command(thread, router, "Pause", EMPTY);
-                PlayerState paused = states.await("pause", state -> state.paused);
+                PlayerState paused = states.await("pause", state -> state.isTrack(FixtureTrack.TONE) && state.paused);
                 awaitAudio("pause", AudioDriver::isOutputPaused);
                 // Android may finish frames already sent to the device after it reports PAUSED.
                 Thread.sleep(100);
@@ -180,7 +190,7 @@ final class PlaybackProbe {
                 Log.i(TAG, "Orbit pause verified at " + paused.positionMs + " ms with a stationary playback head");
 
                 command(thread, router, "Resume", EMPTY);
-                PlayerState resumed = states.await("resume", state -> state.playing()
+                PlayerState resumed = states.await("resume", state -> state.playing(FixtureTrack.TONE)
                         && state.positionMs >= 250 && state.positionMs <= 1_000);
                 awaitAudio("resume", () -> AudioDriver.playbackHeadFrames() >= heldFrame + FRAMES_PER_TENTH_SECOND);
                 Log.i(TAG, "Orbit resume verified at " + resumed.positionMs + " ms with an advancing playback head");
@@ -198,14 +208,66 @@ final class PlaybackProbe {
         }
     }
 
+    private static void verifyIndexed(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            File workspace, FixtureTrack track) throws Exception {
+        ByteArrayOutputStream query = new ByteArrayOutputStream();
+        string(query, 1, track.uri);
+        String expected = new File(workspace, track.asset).getPath();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        do {
+            byte[] path = send(thread, router, LOCAL_FILES + "GetLocalFilePath", query.toByteArray());
+            if (path.length > 0 && expected.equals(new String(ProbeProto.onlyMessage(path, 1), StandardCharsets.UTF_8))) {
+                return;
+            }
+            Thread.sleep(25);
+        } while (System.nanoTime() < deadline);
+        throw new IOException("Orbit did not index " + track.title);
+    }
+
+    private static void verifyQueueAndSkip(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<PlayerState> states, PlayerStream<QueueState> queue) throws Exception {
+        awaitTone(FixtureTrack.TONE);
+        queue.await("the initial queue", state -> FixtureTrack.TONE.uri.equals(state.current) && QUEUE_DELIMITER.equals(state.next));
+        ByteArrayOutputStream add = new ByteArrayOutputStream();
+        ProbeProto.bytes(add, 1, contextTrack(FixtureTrack.HIGH_TONE));
+        command(thread, router, "AddToQueue", add.toByteArray());
+        queue.await("HighTone queued after Tone", state -> FixtureTrack.TONE.uri.equals(state.current)
+                && FixtureTrack.HIGH_TONE.uri.equals(state.next));
+        Log.i(TAG, "Orbit queue verified: HighTone is next while Tone is current");
+
+        command(thread, router, "SkipNext", EMPTY);
+        states.await("skip next to HighTone", state -> state.playing(FixtureTrack.HIGH_TONE));
+        queue.await("HighTone consumed from the queue", state -> FixtureTrack.HIGH_TONE.uri.equals(state.current)
+                && QUEUE_DELIMITER.equals(state.next) && FixtureTrack.TONE.uri.equals(state.previous));
+        int highTone = awaitTone(FixtureTrack.HIGH_TONE);
+        awaitAudio("HighTone played before skip previous", () -> AudioDriver.playbackHeadFrames() >= 3 * FRAMES_PER_TENTH_SECOND);
+
+        AudioDriver.resetObservation();
+        command(thread, router, "SkipPrev", EMPTY);
+        PlayerState previous = states.await("skip previous to Tone", state -> state.isTrack(FixtureTrack.TONE));
+        queue.await("Tone current after skip previous", state -> FixtureTrack.TONE.uri.equals(state.current));
+        if (previous.paused) command(thread, router, "Resume", EMPTY);
+        if (!previous.playing(FixtureTrack.TONE)) {
+            states.await("playing Tone after skip previous", state -> state.playing(FixtureTrack.TONE));
+        }
+        int tone = awaitTone(FixtureTrack.TONE);
+        Log.i(TAG, "Orbit skip verified: Next rendered " + highTone + " Hz and Previous selected Tone at " + tone
+                + " Hz" + (previous.paused ? " after Resume" : ""));
+    }
+
+    private static int awaitTone(FixtureTrack track) throws Exception {
+        awaitAudio(track.title + " PCM", () -> Math.abs(AudioDriver.renderedToneHz() - track.frequency) <= 50);
+        return AudioDriver.renderedToneHz();
+    }
+
     private static PlayerState seek(NativeTimerManagerThreadImpl thread, NativeRouter router,
-            PlayerStates states, int targetMs) throws Exception {
+            PlayerStream<PlayerState> states, int targetMs) throws Exception {
         MediaCodecFileDecompressor.resetSeekObservation();
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         ProbeProto.number(request, 3, targetMs);
         command(thread, router, "SeekTo", request.toByteArray());
         String phase = "seek to " + targetMs + " ms";
-        PlayerState state = states.await(phase, event -> event.playing() && event.positionMs >= 0
+        PlayerState state = states.await(phase, event -> event.playing(FixtureTrack.TONE) && event.positionMs >= 0
                 && Math.abs(event.positionMs - targetMs) <= 150);
         awaitAudio(phase + " in the decoder", () -> {
             long sampleUs = MediaCodecFileDecompressor.lastSeekSampleUs();
@@ -231,22 +293,32 @@ final class PlaybackProbe {
         if (error != 0) throw new IOException("Orbit " + method + " returned player error " + error);
     }
 
-    private static final class PlayerStates implements AutoCloseable, ResolveCallback {
+    private interface DecodeEvent<T> {
+        T read(byte[] message) throws IOException;
+    }
+
+    private static final class PlayerStream<T> implements AutoCloseable, ResolveCallback {
         private final NativeTimerManagerThreadImpl thread;
         private final NativeLifetime lifetime;
         private final LinkedBlockingQueue<Object> replies = new LinkedBlockingQueue<>();
 
-        PlayerStates(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
+        private final String method;
+        private final DecodeEvent<T> decode;
+
+        PlayerStream(NativeTimerManagerThreadImpl thread, NativeRouter router, String method, DecodeEvent<T> decode)
+                throws Exception {
             this.thread = thread;
+            this.method = method;
+            this.decode = decode;
             lifetime = (NativeLifetime) Objects.requireNonNull(onCore(thread,
-                    () -> router.resolve(new Request("SUB", PLAYER + "GetState", EMPTY), this)),
-                    "Orbit did not subscribe to player state");
+                    () -> router.resolve(new Request("SUB", PLAYER + method, EMPTY), this)),
+                    "Orbit did not subscribe to " + method);
         }
 
         @Override public void onError(Throwable error) { replies.add(error); }
         @Override public void onResolved(Response response) { replies.add(response); }
 
-        PlayerState await(String phase, Predicate<PlayerState> matches) throws Exception {
+        T await(String phase, Predicate<T> matches) throws Exception {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             for (long remaining = deadline - System.nanoTime(); remaining > 0;
                     remaining = deadline - System.nanoTime()) {
@@ -254,8 +326,8 @@ final class PlaybackProbe {
                 if (reply == null) break;
                 if (reply instanceof Throwable) throw new IOException("Orbit player state failed", (Throwable) reply);
                 Response response = (Response) reply;
-                if (response.status != 200) throw new IOException("Orbit GetState returned " + response.status);
-                PlayerState state = PlayerState.read(response.body == null ? EMPTY : response.body);
+                if (response.status != 200) throw new IOException("Orbit " + method + " returned " + response.status);
+                T state = decode.read(response.body == null ? EMPTY : response.body);
                 if (state != null && matches.test(state)) return state;
             }
             throw new IOException("Orbit player state did not confirm " + phase);
@@ -265,27 +337,54 @@ final class PlaybackProbe {
     }
 
     private static final class PlayerState {
+        final String track;
         final long positionMs;
         final boolean playing;
         final boolean paused;
 
-        private PlayerState(long positionMs, boolean playing, boolean paused) {
+        private PlayerState(String track, long positionMs, boolean playing, boolean paused) {
+            this.track = track;
             this.positionMs = positionMs;
             this.playing = playing;
             this.paused = paused;
         }
 
-        boolean playing() { return playing && !paused; }
+        boolean isTrack(FixtureTrack expected) { return expected.uri.equals(track); }
+
+        boolean playing(FixtureTrack expected) { return isTrack(expected) && playing && !paused; }
 
         static PlayerState read(byte[] message) throws IOException {
-            byte[] providedTrack = ProbeProto.optionalBytes(message, 7);
-            if (providedTrack == null) return null;
-            byte[] track = ProbeProto.bytes(providedTrack, 1);
-            if (!TRACK.equals(new String(ProbeProto.bytes(track, 1), StandardCharsets.UTF_8))) return null;
+            String track = trackAt(message, 7);
+            if (track == null) return null;
             byte[] position = ProbeProto.optionalBytes(message, 11);
-            return new PlayerState(position == null ? -1 : ProbeProto.numberOrZero(position, 1),
+            return new PlayerState(track, position == null ? -1 : ProbeProto.numberOrZero(position, 1),
                     ProbeProto.numberOrZero(message, 13) != 0, ProbeProto.numberOrZero(message, 14) != 0);
         }
+    }
+
+    private static final class QueueState {
+        final String current;
+        final String next;
+        final String previous;
+
+        private QueueState(String current, String next, String previous) {
+            this.current = current;
+            this.next = next;
+            this.previous = previous;
+        }
+
+        static QueueState read(byte[] message) throws IOException {
+            return new QueueState(trackAt(message, 2), trackAt(message, 3), trackAt(message, 4));
+        }
+    }
+
+    private static String trackAt(byte[] message, int field) throws IOException {
+        byte[] provided = ProbeProto.optionalBytes(message, field);
+        if (provided == null) return null;
+        byte[] context = ProbeProto.optionalBytes(provided, 1);
+        if (context == null) return null;
+        byte[] uri = ProbeProto.optionalBytes(context, 1);
+        return uri == null ? null : new String(uri, StandardCharsets.UTF_8);
     }
 
     private static byte[] send(NativeTimerManagerThreadImpl thread, NativeRouter router, String method, byte[] bytes)
@@ -305,11 +404,15 @@ final class PlaybackProbe {
         }
     }
 
+    private static byte[] contextTrack(FixtureTrack track) {
+        ByteArrayOutputStream message = new ByteArrayOutputStream();
+        string(message, 1, track.uri);
+        return message.toByteArray();
+    }
+
     private static byte[] playRequest() {
-        ByteArrayOutputStream track = new ByteArrayOutputStream();
-        string(track, 1, TRACK);
         ByteArrayOutputStream page = new ByteArrayOutputStream();
-        ProbeProto.bytes(page, 1, track.toByteArray());
+        ProbeProto.bytes(page, 1, contextTrack(FixtureTrack.TONE));
         ByteArrayOutputStream context = new ByteArrayOutputStream();
         ProbeProto.bytes(context, 1, page.toByteArray());
         string(context, 3, "spotify:local-files");
@@ -345,21 +448,23 @@ final class PlaybackProbe {
     }
 
     public static final class LocalReader {
-        private final File track;
+        private final File workspace;
 
-        LocalReader(File track) { this.track = track; }
+        LocalReader(File workspace) { this.workspace = workspace; }
 
         public byte[] runQuery() {
-            ByteArrayOutputStream metadata = new ByteArrayOutputStream();
-            string(metadata, 1, TITLE);
-            string(metadata, 2, ALBUM);
-            string(metadata, 3, ARTIST);
-            ProbeProto.number(metadata, 4, DURATION);
-            ByteArrayOutputStream file = new ByteArrayOutputStream();
-            string(file, 1, track.getPath());
-            ProbeProto.bytes(file, 2, metadata.toByteArray());
             ByteArrayOutputStream result = new ByteArrayOutputStream();
-            ProbeProto.bytes(result, 1, file.toByteArray());
+            for (FixtureTrack track : FixtureTrack.values()) {
+                ByteArrayOutputStream metadata = new ByteArrayOutputStream();
+                string(metadata, 1, track.title);
+                string(metadata, 2, ALBUM);
+                string(metadata, 3, ARTIST);
+                ProbeProto.number(metadata, 4, DURATION);
+                ByteArrayOutputStream file = new ByteArrayOutputStream();
+                string(file, 1, new File(workspace, track.asset).getPath());
+                ProbeProto.bytes(file, 2, metadata.toByteArray());
+                ProbeProto.bytes(result, 1, file.toByteArray());
+            }
             return result.toByteArray();
         }
 

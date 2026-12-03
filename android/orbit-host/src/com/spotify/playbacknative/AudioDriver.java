@@ -13,6 +13,9 @@ public final class AudioDriver {
     private long nThis;
     private AudioTrack output;
     private int bytesPerFrame;
+    private int sampleRate;
+    private int toneHz;
+    private long toneFrame;
     private long writtenFrames;
     private int volume = FULL_VOLUME;
     private boolean started;
@@ -40,6 +43,7 @@ public final class AudioDriver {
         int minimum = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         if (minimum <= 0) return 0;
         bytesPerFrame = channels * Short.BYTES;
+        sampleRate = rate;
         output = new AudioTrack.Builder()
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
@@ -73,7 +77,30 @@ public final class AudioDriver {
                 }
             }
         }
+        observeTone(pcm, accepted);
         return accepted;
+    }
+
+    private void observeTone(byte[] pcm, int count) {
+        int firstCrossing = 0;
+        int lastCrossing = 0;
+        int crossings = 0;
+        int previous = 0;
+        for (int offset = 0; offset + bytesPerFrame <= count; offset += bytesPerFrame) {
+            int sample = (short) ((pcm[offset] & 0xff) | (pcm[offset + 1] << 8));
+            if (offset > 0 && previous <= 0 && sample > 0) {
+                lastCrossing = offset / bytesPerFrame;
+                if (crossings++ == 0) firstCrossing = lastCrossing;
+            }
+            previous = sample;
+        }
+        if (crossings >= 4) {
+            int frequency = sampleRate * (crossings - 1) / (lastCrossing - firstCrossing);
+            if (Math.abs(toneHz - frequency) > 100) {
+                toneHz = frequency;
+                toneFrame = writtenFrames;
+            }
+        }
     }
 
     public synchronized void startPlayback() {
@@ -101,6 +128,7 @@ public final class AudioDriver {
             output.pause();
             output.flush();
             writtenFrames = 0;
+            toneHz = 0;
             ending = false;
             firstSignal = false;
             if (started && !paused) output.play();
@@ -121,6 +149,7 @@ public final class AudioDriver {
             output = null;
         }
         writtenFrames = 0;
+        toneHz = 0;
         started = false;
         paused = false;
         ending = false;
@@ -165,6 +194,16 @@ public final class AudioDriver {
     }
 
     public synchronized int getVolume() { return volume; }
+
+    public static int renderedToneHz() {
+        AudioDriver driver = active;
+        if (driver == null) return 0;
+        synchronized (driver) {
+            // Report a tone only after the playback head passes the buffer where it was measured.
+            return driver.output != null && driver.volume > 0
+                    && driver.observePosition() >= driver.toneFrame ? driver.toneHz : 0;
+        }
+    }
 
     public static boolean isOutputOpen() { return active != null; }
 

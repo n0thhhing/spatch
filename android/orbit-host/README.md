@@ -26,14 +26,17 @@ Orbit’s credential store must have no current credential and zero saved userna
 
 ## Offline native playback
 
-The first mock session indexes a private copy of an original four-second, 440 Hz MP3 fixture through Orbit’s `LocalFiles` service. The probe requests the indexed track through native `ContextPlayer/Play`. Orbit drives the host’s Android MP3 decoder and Java `AudioTrack` sink. The verifier observes native player state and requires AudioTrack to hold its position during pause and advance after resume. It seeks to 2 seconds and back to the beginning, checking the native reported position and the decoder’s selected MP3 sample in each direction. After the rewind, it verifies nearly four seconds of nonzero PCM output and checks that the playback scope releases the output before the next session.
+The first mock session indexes two original four-second MP3 fixtures through Orbit’s `LocalFiles` service. The probe plays Tone (440 Hz), adds HighTone (880 Hz) through native `AddToQueue`, and checks the upcoming and previous entries with `GetQueue`. Next and Previous select each fixture in turn. The probe resumes through Orbit if Previous lands paused. It measures each tone in the PCM that reaches AudioTrack to confirm the track changes. The verifier observes native player state and requires AudioTrack to hold its position during pause and advance after resume. It seeks to 2 seconds and back to the beginning, checking the native reported position and the decoder’s selected MP3 sample in each direction. After the rewind, it verifies nearly four seconds of nonzero PCM output and checks that the playback scope releases the output before the next session.
 
-Regenerate the local fixture with FFmpeg from the repository root.
+Regenerate the local fixtures with FFmpeg from the repository root.
 
 ```sh
 ffmpeg -f lavfi -i 'sine=frequency=440:sample_rate=44100:duration=4' \
   -c:a libmp3lame -b:a 64k -metadata title=Tone -metadata artist=Spatch -metadata album=Fixture \
   android/orbit-host/assets/orbit-tone.mp3
+ffmpeg -f lavfi -i 'sine=frequency=880:sample_rate=44100:duration=4' \
+  -c:a libmp3lame -b:a 64k -metadata title=HighTone -metadata artist=Spatch -metadata album=Fixture \
+  android/orbit-host/assets/orbit-high-tone.mp3
 ```
 
 ## Live browser playback
