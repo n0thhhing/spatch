@@ -57,7 +57,7 @@ final class PlaybackProbe {
     private static final byte[] EMPTY = new byte[0];
     private static final int FRAMES_PER_TENTH_SECOND = 4_410;
     private static final int FORWARD_SEEK_MS = 2_000;
-    private static final int REPEAT_SEEK_MS = 3_000;
+    private static final int TRANSITION_SEEK_MS = 3_000;
     private static final String VERIFIED = "Orbit played the local test track through AudioTrack";
     private static final String LOCAL_FILES = "sp://esperanto/spotify.local_files_esperanto.proto.LocalFiles/";
     private static final String QUEUE_DELIMITER = "spotify:delimiter";
@@ -216,6 +216,7 @@ final class PlaybackProbe {
                         + highTone + " Hz without a skip command");
                 verifyQueueEnd(states, queue);
                 verifyRepeat(thread, router, states);
+                verifyShuffle(thread, router, states);
             } finally {
                 send(thread, router, PLAYER + "Pause", EMPTY);
             }
@@ -300,7 +301,7 @@ final class PlaybackProbe {
         states.await("playback of the two-track context", state -> state.playing(FixtureTrack.TONE));
         awaitTone(FixtureTrack.TONE);
         setRepeat(thread, router, states, RepeatMode.ONE);
-        PlayerState first = seek(thread, router, states, FixtureTrack.TONE, REPEAT_SEEK_MS);
+        PlayerState first = seek(thread, router, states, FixtureTrack.TONE, TRANSITION_SEEK_MS);
         states.await("repeat-one restarting Tone", state -> state.startedAfter(first, FixtureTrack.TONE, RepeatMode.ONE));
         int restartHead = AudioDriver.playbackHeadFrames();
         awaitAudio("audio after repeat-one", () -> {
@@ -313,11 +314,11 @@ final class PlaybackProbe {
         Log.i(TAG, "Orbit repeat-one verified. Tone restarted with a new playback ID and rendered 440 Hz again");
 
         setRepeat(thread, router, states, RepeatMode.ALL);
-        PlayerState beforeNext = seek(thread, router, states, FixtureTrack.TONE, REPEAT_SEEK_MS);
+        PlayerState beforeNext = seek(thread, router, states, FixtureTrack.TONE, TRANSITION_SEEK_MS);
         states.await("repeat-all advancing to HighTone",
                 state -> state.startedAfter(beforeNext, FixtureTrack.HIGH_TONE, RepeatMode.ALL));
         awaitTone(FixtureTrack.HIGH_TONE);
-        PlayerState beforeWrap = seek(thread, router, states, FixtureTrack.HIGH_TONE, REPEAT_SEEK_MS);
+        PlayerState beforeWrap = seek(thread, router, states, FixtureTrack.HIGH_TONE, TRANSITION_SEEK_MS);
         states.await("repeat-all wrapping to Tone", state -> state.startedAfter(beforeWrap, FixtureTrack.TONE, RepeatMode.ALL));
         awaitTone(FixtureTrack.TONE);
         Log.i(TAG, "Orbit repeat-all verified. The context went from Tone to HighTone and wrapped to Tone");
@@ -332,6 +333,53 @@ final class PlaybackProbe {
         ProbeProto.bytes(options, 2, mode.context ? new byte[]{8, 1} : EMPTY);
         command(thread, router, "SetOptions", options.toByteArray());
         states.await("repeat mode " + mode, state -> state.hasRepeat(mode));
+    }
+
+    private static void verifyShuffle(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<PlayerState> states) throws Exception {
+        command(thread, router, "SkipNext", EMPTY);
+        states.await("HighTone before shuffle", state -> state.playing(FixtureTrack.HIGH_TONE) && !state.shuffling);
+        awaitTone(FixtureTrack.HIGH_TONE);
+        awaitShuffleQueue(thread, router, "unshuffled HighTone", queue -> FixtureTrack.HIGH_TONE.uri.equals(queue.current)
+                && QUEUE_DELIMITER.equals(queue.next) && FixtureTrack.TONE.uri.equals(queue.previous));
+
+        setShuffle(thread, router, states, FixtureTrack.HIGH_TONE, true);
+        awaitShuffleQueue(thread, router, "shuffled HighTone", queue -> FixtureTrack.HIGH_TONE.uri.equals(queue.current)
+                && FixtureTrack.TONE.uri.equals(queue.next) && QUEUE_DELIMITER.equals(queue.secondNext)
+                && queue.previous == null);
+        PlayerState beforeShuffleAdvance = seek(thread, router, states, FixtureTrack.HIGH_TONE, TRANSITION_SEEK_MS);
+        states.await("shuffle-on advance to Tone", state -> state.shuffling
+                && state.startedAfter(beforeShuffleAdvance, FixtureTrack.TONE, RepeatMode.OFF));
+        int tone = awaitTone(FixtureTrack.TONE);
+        Log.i(TAG, "Orbit shuffle on verified. Tone moved from history to next and rendered " + tone + " Hz");
+
+        setShuffle(thread, router, states, FixtureTrack.TONE, false);
+        awaitShuffleQueue(thread, router, "restored context order", queue -> {
+            String next = QUEUE_DELIMITER.equals(queue.next) ? queue.secondNext : queue.next;
+            return FixtureTrack.TONE.uri.equals(queue.current) && FixtureTrack.HIGH_TONE.uri.equals(next);
+        });
+        PlayerState beforeOrderedAdvance = seek(thread, router, states, FixtureTrack.TONE, TRANSITION_SEEK_MS);
+        states.await("shuffle-off advance to HighTone", state -> !state.shuffling
+                && state.startedAfter(beforeOrderedAdvance, FixtureTrack.HIGH_TONE, RepeatMode.OFF));
+        int highTone = awaitTone(FixtureTrack.HIGH_TONE);
+        Log.i(TAG, "Orbit shuffle off verified. Tone preceded HighTone in the context and HighTone rendered "
+                + highTone + " Hz");
+    }
+
+    private static void setShuffle(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<PlayerState> states, FixtureTrack current, boolean enabled) throws Exception {
+        ByteArrayOutputStream request = new ByteArrayOutputStream();
+        ProbeProto.number(request, 1, enabled ? 1 : 0);
+        command(thread, router, "SetShufflingContext", request.toByteArray());
+        states.await("shuffle " + (enabled ? "on" : "off"),
+                state -> state.playing(current) && state.shuffling == enabled);
+    }
+
+    private static void awaitShuffleQueue(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            String phase, Predicate<QueueState> matches) throws Exception {
+        try (PlayerStream<QueueState> stream = new PlayerStream<>(thread, router, "GetQueue", QueueState::read)) {
+            stream.await(phase, matches);
+        }
     }
 
     private static int awaitTone(FixtureTrack track) throws Exception {
@@ -439,16 +487,18 @@ final class PlaybackProbe {
         final boolean playing;
         final boolean paused;
         final byte[] playbackId;
+        final boolean shuffling;
         final boolean repeatingTrack;
         final boolean repeatingContext;
 
         private PlayerState(String track, long positionMs, boolean playing, boolean paused, byte[] playbackId,
-                boolean repeatingTrack, boolean repeatingContext) {
+                boolean shuffling, boolean repeatingTrack, boolean repeatingContext) {
             this.track = track;
             this.positionMs = positionMs;
             this.playing = playing;
             this.paused = paused;
             this.playbackId = playbackId;
+            this.shuffling = shuffling;
             this.repeatingTrack = repeatingTrack;
             this.repeatingContext = repeatingContext;
         }
@@ -474,7 +524,8 @@ final class PlaybackProbe {
             if (options == null) options = EMPTY;
             return new PlayerState(track, position == null ? -1 : ProbeProto.numberOrZero(position, 1),
                     ProbeProto.numberOrZero(message, 13) != 0, ProbeProto.numberOrZero(message, 14) != 0,
-                    ProbeProto.optionalBytes(message, 8), ProbeProto.numberOrZero(options, 3) != 0,
+                    ProbeProto.optionalBytes(message, 8), ProbeProto.numberOrZero(options, 1) != 0,
+                    ProbeProto.numberOrZero(options, 3) != 0,
                     ProbeProto.numberOrZero(options, 2) != 0);
         }
     }
@@ -483,20 +534,26 @@ final class PlaybackProbe {
         final String current;
         final String next;
         final String previous;
+        final String secondNext;
 
-        private QueueState(String current, String next, String previous) {
+        private QueueState(String current, String next, String previous, String secondNext) {
             this.current = current;
             this.next = next;
             this.previous = previous;
+            this.secondNext = secondNext;
         }
 
         static QueueState read(byte[] message) throws IOException {
-            return new QueueState(trackAt(message, 2), trackAt(message, 3), trackAt(message, 4));
+            return new QueueState(trackAt(message, 2), trackAt(message, 3), trackAt(message, 4), trackAt(message, 3, 1));
         }
     }
 
     private static String trackAt(byte[] message, int field) throws IOException {
-        byte[] provided = ProbeProto.optionalBytes(message, field);
+        return trackAt(message, field, 0);
+    }
+
+    private static String trackAt(byte[] message, int field, int occurrence) throws IOException {
+        byte[] provided = ProbeProto.optionalBytes(message, field, occurrence);
         if (provided == null) return null;
         byte[] context = ProbeProto.optionalBytes(provided, 1);
         if (context == null) return null;

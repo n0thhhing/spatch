@@ -26,6 +26,7 @@ played='Orbit played the local test track through AudioTrack'
 controls='Orbit (pause|resume|seek) verified'
 queue_events='Orbit (queue|skip|automatic advance|queue exhaustion) verified'
 repeat_events='Orbit repeat-(one|all) verified'
+shuffle_events='Orbit shuffle (on|off) verified'
 verified='Both mock accounts verified separate Login5, OAuth and ProductState sessions.'
 previous_pid=''
 for launch in cold warm cold; do
@@ -53,17 +54,18 @@ for launch in cold warm cold; do
         control_count=$(printf '%s\n' "$events" | grep -Ec "$controls" || true)
         queue_count=$(printf '%s\n' "$events" | grep -Ec "$queue_events" || true)
         repeat_count=$(printf '%s\n' "$events" | grep -Ec "$repeat_events" || true)
+        shuffle_count=$(printf '%s\n' "$events" | grep -Ec "$shuffle_events" || true)
         if [[ $count == 1 && $play_count == 1 && $control_count == 3 &&
-              $queue_count == 4 && $repeat_count == 2 ]]; then
+              $queue_count == 4 && $repeat_count == 2 && $shuffle_count == 2 ]]; then
             break
         fi
         sleep 0.25
     done
     if [[ $count != 1 || $play_count != 1 || $control_count != 3 ||
-          $queue_count != 4 || $repeat_count != 2 ]]; then
+          $queue_count != 4 || $repeat_count != 2 || $shuffle_count != 2 ]]; then
         printf '%s\n' "$events" >&2
         echo "The $launch launch did not complete the offline probe." >&2
         exit 1
     fi
-    printf '%s\n' "$events" | grep -E -e "$repeat_events" -e "$queue_events" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -13
+    printf '%s\n' "$events" | grep -E -e "$shuffle_events" -e "$repeat_events" -e "$queue_events" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -15
 done

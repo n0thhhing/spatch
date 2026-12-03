@@ -30,6 +30,8 @@ The first mock session indexes two original four-second MP3 fixtures through Orb
 
 The repeat probe plays a two-track context and reads back Orbit’s repeat options. It seeks near each track’s end to shorten the test, then waits for natural transitions. Repeat-one restarts Tone with a new playback ID and more 440 Hz output. Repeat-all plays Tone, advances to HighTone, and wraps to Tone. The probe verifies both tones at the output and clears repeat mode before teardown.
 
+The shuffle probe starts from HighTone at the end of that context. Enabling shuffle moves Tone from history into the upcoming queue and Orbit advances to it. Disabling shuffle restores Tone followed by HighTone. The probe checks Orbit’s reported mode, the queue order, and the audible track after each natural transition.
+
 Regenerate the local fixtures with FFmpeg from the repository root.
 
 ```sh

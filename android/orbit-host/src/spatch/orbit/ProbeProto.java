@@ -30,11 +30,15 @@ final class ProbeProto {
     }
 
     static byte[] optionalBytes(byte[] message, int field) throws IOException {
-        return (byte[]) findField(message, field, 2);
+        return optionalBytes(message, field, 0);
+    }
+
+    static byte[] optionalBytes(byte[] message, int field, int occurrence) throws IOException {
+        return (byte[]) findField(message, field, 2, occurrence);
     }
 
     static long numberOrZero(byte[] message, int field) throws IOException {
-        Long value = (Long) findField(message, field, 0);
+        Long value = (Long) findField(message, field, 0, 0);
         return value == null ? 0 : value;
     }
 
@@ -61,16 +65,16 @@ final class ProbeProto {
     }
 
     private static Object readField(byte[] message, int field, int wire) throws IOException {
-        Object value = findField(message, field, wire);
+        Object value = findField(message, field, wire, 0);
         if (value == null) throw new IOException("Missing protobuf field " + field);
         return value;
     }
 
-    private static Object findField(byte[] message, int field, int wire) throws IOException {
+    private static Object findField(byte[] message, int field, int wire, int occurrence) throws IOException {
         DataInputStream input = new DataInputStream(new ByteArrayInputStream(message));
         while (input.available() > 0) {
             long tag = readVarint(input);
-            if (tag == ((field << 3) | wire)) {
+            if (tag == ((field << 3) | wire) && occurrence-- == 0) {
                 if (wire == 2) return readBytes(input);
                 return readVarint(input);
             }
