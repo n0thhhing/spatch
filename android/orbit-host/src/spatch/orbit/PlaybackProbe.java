@@ -178,15 +178,7 @@ final class PlaybackProbe {
 
                 command(thread, router, "Pause", EMPTY);
                 PlayerState paused = states.await("pause", state -> state.isTrack(FixtureTrack.TONE) && state.paused);
-                awaitAudio("pause", AudioDriver::isOutputPaused);
-                // Android may finish frames already sent to the device after it reports PAUSED.
-                Thread.sleep(100);
-                int heldFrame = AudioDriver.playbackHeadFrames();
-                Thread.sleep(250);
-                int afterHold = AudioDriver.playbackHeadFrames();
-                if (heldFrame < 0 || !AudioDriver.isOutputPaused() || afterHold != heldFrame) {
-                    throw new IOException("AudioTrack did not stay paused at frame " + heldFrame + " (now " + afterHold + ")");
-                }
+                int heldFrame = awaitStillOutput("pause", AudioDriver::isOutputPaused);
                 Log.i(TAG, "Orbit pause verified at " + paused.positionMs + " ms with a stationary playback head");
 
                 command(thread, router, "Resume", EMPTY);
@@ -206,6 +198,7 @@ final class PlaybackProbe {
                 int highTone = awaitQueuedHighTone(states, queue, "automatic advance to HighTone");
                 Log.i(TAG, "Orbit automatic advance verified. Tone reached the end and HighTone rendered "
                         + highTone + " Hz without a skip command");
+                verifyQueueEnd(states, queue);
             } finally {
                 send(thread, router, PLAYER + "Pause", EMPTY);
             }
@@ -269,6 +262,21 @@ final class PlaybackProbe {
         return awaitTone(FixtureTrack.HIGH_TONE);
     }
 
+    private static void verifyQueueEnd(PlayerStream<PlayerState> states, PlayerStream<QueueState> queue)
+            throws Exception {
+        // AudioTrack can keep counting from Tone across the transition to HighTone.
+        int start = AudioDriver.playbackHeadFrames();
+        if (start < 0) throw new IOException("HighTone lost its audio output before the queue ended");
+        awaitAudio("three more seconds of HighTone", () -> Math.abs(AudioDriver.renderedToneHz()
+                - FixtureTrack.HIGH_TONE.frequency) <= 50
+                && AudioDriver.playbackHeadFrames() - start >= 30 * FRAMES_PER_TENTH_SECOND);
+        states.await("queue exhaustion", state -> state.isTrack(FixtureTrack.TONE) && state.paused);
+        queue.await("empty explicit queue", state -> FixtureTrack.TONE.uri.equals(state.current)
+                && QUEUE_DELIMITER.equals(state.next));
+        awaitStillOutput("queue exhaustion", () -> !AudioDriver.isOutputOpen() || AudioDriver.isOutputPaused());
+        Log.i(TAG, "Orbit queue exhaustion verified. HighTone finished and Tone was selected paused with no queued entry");
+    }
+
     private static int awaitTone(FixtureTrack track) throws Exception {
         awaitAudio(track.title + " PCM", () -> Math.abs(AudioDriver.renderedToneHz() - track.frequency) <= 50);
         return AudioDriver.renderedToneHz();
@@ -288,6 +296,24 @@ final class PlaybackProbe {
             return sampleUs >= 0 && Math.abs(sampleUs - TimeUnit.MILLISECONDS.toMicros(targetMs)) <= 55_000;
         });
         return state;
+    }
+
+    private static int awaitStillOutput(String phase, BooleanSupplier quiet) throws Exception {
+        // Frames already handed to Android can finish after the driver reports a state change.
+        long stableSince = System.nanoTime();
+        long deadline = stableSince + TimeUnit.SECONDS.toNanos(6);
+        int lastFrame = AudioDriver.playbackHeadFrames();
+        while (System.nanoTime() < deadline) {
+            int frame = AudioDriver.playbackHeadFrames();
+            if (!quiet.getAsBoolean() || frame != lastFrame) {
+                stableSince = System.nanoTime();
+                lastFrame = frame;
+            } else if (System.nanoTime() - stableSince >= TimeUnit.MILLISECONDS.toNanos(250)) {
+                return frame;
+            }
+            Thread.sleep(20);
+        }
+        throw new IOException("Android audio output did not settle after " + phase);
     }
 
     private static void awaitAudio(String phase, BooleanSupplier ready) throws Exception {
