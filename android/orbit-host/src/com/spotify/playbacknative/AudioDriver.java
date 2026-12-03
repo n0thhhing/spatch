@@ -96,7 +96,8 @@ public final class AudioDriver {
         }
         if (crossings >= 4) {
             int frequency = sampleRate * (crossings - 1) / (lastCrossing - firstCrossing);
-            if (Math.abs(toneHz - frequency) > 100) {
+            // Refresh a transient estimate when the signal settles, while ignoring minor sample jitter.
+            if (Math.abs(toneHz - frequency) > 25) {
                 toneHz = frequency;
                 toneFrame = writtenFrames;
             }

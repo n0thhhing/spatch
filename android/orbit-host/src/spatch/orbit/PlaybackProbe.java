@@ -37,6 +37,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -56,6 +57,7 @@ final class PlaybackProbe {
     private static final byte[] EMPTY = new byte[0];
     private static final int FRAMES_PER_TENTH_SECOND = 4_410;
     private static final int FORWARD_SEEK_MS = 2_000;
+    private static final int REPEAT_SEEK_MS = 3_000;
     private static final String VERIFIED = "Orbit played the local test track through AudioTrack";
     private static final String LOCAL_FILES = "sp://esperanto/spotify.local_files_esperanto.proto.LocalFiles/";
     private static final String QUEUE_DELIMITER = "spotify:delimiter";
@@ -79,6 +81,20 @@ final class PlaybackProbe {
             this.asset = asset;
             this.frequency = frequency;
             uri = "spotify:local:" + ARTIST + ":" + ALBUM + ":" + title + ":" + DURATION;
+        }
+    }
+
+    private enum RepeatMode {
+        OFF(false, false),
+        ONE(true, true),
+        ALL(false, true);
+
+        final boolean track;
+        final boolean context;
+
+        RepeatMode(boolean track, boolean context) {
+            this.track = track;
+            this.context = context;
         }
     }
 
@@ -171,7 +187,7 @@ final class PlaybackProbe {
         try (PlayerStream<PlayerState> states = new PlayerStream<>(thread, router, "GetState", PlayerState::read);
                 PlayerStream<QueueState> queue = new PlayerStream<>(thread, router, "GetQueue", QueueState::read)) {
             try {
-                command(thread, router, "Play", playRequest());
+                command(thread, router, "Play", playRequest(FixtureTrack.TONE));
                 states.await("initial playback", state -> state.playing(FixtureTrack.TONE));
                 verifyQueueAndSkip(thread, router, states, queue);
                 awaitAudio("initial playback", () -> AudioDriver.renderedSignalFrames() >= 22_050);
@@ -187,8 +203,8 @@ final class PlaybackProbe {
                 awaitAudio("resume", () -> AudioDriver.playbackHeadFrames() >= heldFrame + FRAMES_PER_TENTH_SECOND);
                 Log.i(TAG, "Orbit resume verified at " + resumed.positionMs + " ms with an advancing playback head");
 
-                PlayerState forward = seek(thread, router, states, FORWARD_SEEK_MS);
-                PlayerState rewind = seek(thread, router, states, 0);
+                PlayerState forward = seek(thread, router, states, FixtureTrack.TONE, FORWARD_SEEK_MS);
+                PlayerState rewind = seek(thread, router, states, FixtureTrack.TONE, 0);
                 Log.i(TAG, "Orbit seek verified from " + resumed.positionMs + " ms to "
                         + forward.positionMs + " ms and back to " + rewind.positionMs + " ms");
 
@@ -199,6 +215,7 @@ final class PlaybackProbe {
                 Log.i(TAG, "Orbit automatic advance verified. Tone reached the end and HighTone rendered "
                         + highTone + " Hz without a skip command");
                 verifyQueueEnd(states, queue);
+                verifyRepeat(thread, router, states);
             } finally {
                 send(thread, router, PLAYER + "Pause", EMPTY);
             }
@@ -277,19 +294,59 @@ final class PlaybackProbe {
         Log.i(TAG, "Orbit queue exhaustion verified. HighTone finished and Tone was selected paused with no queued entry");
     }
 
+    private static void verifyRepeat(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<PlayerState> states) throws Exception {
+        command(thread, router, "Play", playRequest(FixtureTrack.TONE, FixtureTrack.HIGH_TONE));
+        states.await("playback of the two-track context", state -> state.playing(FixtureTrack.TONE));
+        awaitTone(FixtureTrack.TONE);
+        setRepeat(thread, router, states, RepeatMode.ONE);
+        PlayerState first = seek(thread, router, states, FixtureTrack.TONE, REPEAT_SEEK_MS);
+        states.await("repeat-one restarting Tone", state -> state.startedAfter(first, FixtureTrack.TONE, RepeatMode.ONE));
+        int restartHead = AudioDriver.playbackHeadFrames();
+        awaitAudio("audio after repeat-one", () -> {
+            int head = AudioDriver.playbackHeadFrames();
+            // Orbit may replace the AudioTrack at the loop boundary and reset its head to zero.
+            int frames = head < restartHead ? head : head - Math.max(0, restartHead);
+            return frames >= 7 * FRAMES_PER_TENTH_SECOND
+                    && Math.abs(AudioDriver.renderedToneHz() - FixtureTrack.TONE.frequency) <= 50;
+        });
+        Log.i(TAG, "Orbit repeat-one verified. Tone restarted with a new playback ID and rendered 440 Hz again");
+
+        setRepeat(thread, router, states, RepeatMode.ALL);
+        PlayerState beforeNext = seek(thread, router, states, FixtureTrack.TONE, REPEAT_SEEK_MS);
+        states.await("repeat-all advancing to HighTone",
+                state -> state.startedAfter(beforeNext, FixtureTrack.HIGH_TONE, RepeatMode.ALL));
+        awaitTone(FixtureTrack.HIGH_TONE);
+        PlayerState beforeWrap = seek(thread, router, states, FixtureTrack.HIGH_TONE, REPEAT_SEEK_MS);
+        states.await("repeat-all wrapping to Tone", state -> state.startedAfter(beforeWrap, FixtureTrack.TONE, RepeatMode.ALL));
+        awaitTone(FixtureTrack.TONE);
+        Log.i(TAG, "Orbit repeat-all verified. The context went from Tone to HighTone and wrapped to Tone");
+        setRepeat(thread, router, states, RepeatMode.OFF);
+    }
+
+    private static void setRepeat(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<PlayerState> states, RepeatMode mode) throws Exception {
+        ByteArrayOutputStream options = new ByteArrayOutputStream();
+        // An empty OptionalBoolean explicitly clears the flag.
+        ProbeProto.bytes(options, 1, mode.track ? new byte[]{8, 1} : EMPTY);
+        ProbeProto.bytes(options, 2, mode.context ? new byte[]{8, 1} : EMPTY);
+        command(thread, router, "SetOptions", options.toByteArray());
+        states.await("repeat mode " + mode, state -> state.hasRepeat(mode));
+    }
+
     private static int awaitTone(FixtureTrack track) throws Exception {
         awaitAudio(track.title + " PCM", () -> Math.abs(AudioDriver.renderedToneHz() - track.frequency) <= 50);
         return AudioDriver.renderedToneHz();
     }
 
     private static PlayerState seek(NativeTimerManagerThreadImpl thread, NativeRouter router,
-            PlayerStream<PlayerState> states, int targetMs) throws Exception {
+            PlayerStream<PlayerState> states, FixtureTrack track, int targetMs) throws Exception {
         MediaCodecFileDecompressor.resetSeekObservation();
         ByteArrayOutputStream request = new ByteArrayOutputStream();
         ProbeProto.number(request, 3, targetMs);
         command(thread, router, "SeekTo", request.toByteArray());
         String phase = "seek to " + targetMs + " ms";
-        PlayerState state = states.await(phase, event -> event.playing(FixtureTrack.TONE) && event.positionMs >= 0
+        PlayerState state = states.await(phase, event -> event.playing(track) && event.positionMs >= 0
                 && Math.abs(event.positionMs - targetMs) <= 150);
         awaitAudio(phase + " in the decoder", () -> {
             long sampleUs = MediaCodecFileDecompressor.lastSeekSampleUs();
@@ -381,24 +438,44 @@ final class PlaybackProbe {
         final long positionMs;
         final boolean playing;
         final boolean paused;
+        final byte[] playbackId;
+        final boolean repeatingTrack;
+        final boolean repeatingContext;
 
-        private PlayerState(String track, long positionMs, boolean playing, boolean paused) {
+        private PlayerState(String track, long positionMs, boolean playing, boolean paused, byte[] playbackId,
+                boolean repeatingTrack, boolean repeatingContext) {
             this.track = track;
             this.positionMs = positionMs;
             this.playing = playing;
             this.paused = paused;
+            this.playbackId = playbackId;
+            this.repeatingTrack = repeatingTrack;
+            this.repeatingContext = repeatingContext;
         }
 
         boolean isTrack(FixtureTrack expected) { return expected.uri.equals(track); }
 
         boolean playing(FixtureTrack expected) { return isTrack(expected) && playing && !paused; }
 
+        boolean hasRepeat(RepeatMode mode) {
+            return repeatingTrack == mode.track && repeatingContext == mode.context;
+        }
+
+        boolean startedAfter(PlayerState previous, FixtureTrack expected, RepeatMode mode) {
+            return playing(expected) && hasRepeat(mode) && positionMs >= 0 && positionMs <= 500
+                    && playbackId != null && previous.playbackId != null && !Arrays.equals(playbackId, previous.playbackId);
+        }
+
         static PlayerState read(byte[] message) throws IOException {
             String track = trackAt(message, 7);
             if (track == null) return null;
             byte[] position = ProbeProto.optionalBytes(message, 11);
+            byte[] options = ProbeProto.optionalBytes(message, 17);
+            if (options == null) options = EMPTY;
             return new PlayerState(track, position == null ? -1 : ProbeProto.numberOrZero(position, 1),
-                    ProbeProto.numberOrZero(message, 13) != 0, ProbeProto.numberOrZero(message, 14) != 0);
+                    ProbeProto.numberOrZero(message, 13) != 0, ProbeProto.numberOrZero(message, 14) != 0,
+                    ProbeProto.optionalBytes(message, 8), ProbeProto.numberOrZero(options, 3) != 0,
+                    ProbeProto.numberOrZero(options, 2) != 0);
         }
     }
 
@@ -450,9 +527,9 @@ final class PlaybackProbe {
         return message.toByteArray();
     }
 
-    private static byte[] playRequest() {
+    private static byte[] playRequest(FixtureTrack... tracks) {
         ByteArrayOutputStream page = new ByteArrayOutputStream();
-        ProbeProto.bytes(page, 1, contextTrack(FixtureTrack.TONE));
+        for (FixtureTrack track : tracks) ProbeProto.bytes(page, 1, contextTrack(track));
         ByteArrayOutputStream context = new ByteArrayOutputStream();
         ProbeProto.bytes(context, 1, page.toByteArray());
         string(context, 3, "spotify:local-files");

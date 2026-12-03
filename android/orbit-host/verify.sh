@@ -25,16 +25,16 @@ adb_device install -r "$here/../../dist/orbit-host.apk"
 played='Orbit played the local test track through AudioTrack'
 controls='Orbit (pause|resume|seek) verified'
 queue_events='Orbit (queue|skip|automatic advance|queue exhaustion) verified'
+repeat_events='Orbit repeat-(one|all) verified'
 verified='Both mock accounts verified separate Login5, OAuth and ProductState sessions.'
 previous_pid=''
 for launch in cold warm cold; do
-    expected=1
     if [[ $launch == warm ]]; then
         adb_device shell input keyevent KEYCODE_BACK
-        expected=2
     else
         adb_device shell am force-stop "$app"
     fi
+    since=$(adb_device shell date '+%s.%3N' | tr -d '\r')
     adb_device shell am start -W -n "$app/.OrbitActivity"
     pid=$(adb_device shell pidof "$app" | tr -d '\r' || true)
     if [[ -z $pid || ( $launch == warm && $pid != "$previous_pid" ) ]]; then
@@ -42,8 +42,8 @@ for launch in cold warm cold; do
         exit 1
     fi
     previous_pid=$pid
-    for attempt in {1..80}; do
-        events=$(adb_device logcat -d --pid="$pid" -t 2000 -s SpatchOrbit AndroidRuntime libc)
+    for attempt in {1..120}; do
+        events=$(adb_device logcat -d -T "$since" --pid="$pid" -s SpatchOrbit AndroidRuntime libc)
         if printf '%s\n' "$events" | grep -Eq 'Orbit bootstrap failed|FATAL EXCEPTION|Fatal signal'; then
             printf '%s\n' "$events" >&2
             exit 1
@@ -52,17 +52,18 @@ for launch in cold warm cold; do
         play_count=$(printf '%s\n' "$events" | grep -Fc "$played" || true)
         control_count=$(printf '%s\n' "$events" | grep -Ec "$controls" || true)
         queue_count=$(printf '%s\n' "$events" | grep -Ec "$queue_events" || true)
-        if [[ $count == "$expected" && $play_count == "$expected" && $control_count == $((3 * expected)) &&
-              $queue_count == $((4 * expected)) ]]; then
+        repeat_count=$(printf '%s\n' "$events" | grep -Ec "$repeat_events" || true)
+        if [[ $count == 1 && $play_count == 1 && $control_count == 3 &&
+              $queue_count == 4 && $repeat_count == 2 ]]; then
             break
         fi
         sleep 0.25
     done
-    if [[ $count != "$expected" || $play_count != "$expected" || $control_count != $((3 * expected)) ||
-          $queue_count != $((4 * expected)) ]]; then
+    if [[ $count != 1 || $play_count != 1 || $control_count != 3 ||
+          $queue_count != 4 || $repeat_count != 2 ]]; then
         printf '%s\n' "$events" >&2
         echo "The $launch launch did not complete the offline probe." >&2
         exit 1
     fi
-    printf '%s\n' "$events" | grep -E -e "$queue_events" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -11
+    printf '%s\n' "$events" | grep -E -e "$repeat_events" -e "$queue_events" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -13
 done

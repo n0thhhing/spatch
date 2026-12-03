@@ -28,6 +28,8 @@ Orbit’s credential store must have no current credential and zero saved userna
 
 The first mock session indexes two original four-second MP3 fixtures through Orbit’s `LocalFiles` service. The probe plays Tone (440 Hz), adds HighTone (880 Hz) through native `AddToQueue`, and checks the upcoming and previous entries with `GetQueue`. Next and Previous select each fixture in turn. The probe resumes through Orbit if Previous lands paused. It measures each tone in the PCM that reaches AudioTrack to confirm the track changes. The verifier observes native player state and requires AudioTrack to hold its position during pause and advance after resume. It seeks to 2 seconds and back to the beginning, checking the native reported position and the decoder’s selected MP3 sample in each direction. After the rewind, the probe queues HighTone again and lets both tracks finish. It verifies automatic consumption of HighTone and measures three more seconds of HighTone audio after identifying its frequency. When the queue runs out, Orbit returns to Tone paused. The probe checks that the explicit queue is empty and the AudioTrack playback head stays still before releasing the playback scope.
 
+The repeat probe plays a two-track context and reads back Orbit’s repeat options. It seeks near each track’s end to shorten the test, then waits for natural transitions. Repeat-one restarts Tone with a new playback ID and more 440 Hz output. Repeat-all plays Tone, advances to HighTone, and wraps to Tone. The probe verifies both tones at the output and clears repeat mode before teardown.
+
 Regenerate the local fixtures with FFmpeg from the repository root.
 
 ```sh
