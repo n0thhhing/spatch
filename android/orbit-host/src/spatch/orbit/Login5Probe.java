@@ -77,7 +77,7 @@ final class Login5Probe {
                     return first + "\n" + second + "\n"
                             + "Both mock accounts verified separate Login5, OAuth and ProductState sessions. "
                             + "SubValues cancelled cleanly, routes closed and credential storage is empty.\n"
-                            + "Orbit verified the local queue, both skips, pause, resume, and seek, then released Android audio output.";
+                            + "Orbit verified the local queue, both skips, automatic advance, and playback controls, then released Android audio output.";
                 } finally {
                     runOnCore(thread, credentials::destroy);
                 }

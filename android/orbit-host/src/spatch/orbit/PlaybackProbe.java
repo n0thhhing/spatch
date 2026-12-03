@@ -200,8 +200,12 @@ final class PlaybackProbe {
                 Log.i(TAG, "Orbit seek verified from " + resumed.positionMs + " ms to "
                         + forward.positionMs + " ms and back to " + rewind.positionMs + " ms");
 
+                queueHighTone(thread, router, queue);
                 awaitAudio("playback after seek", () -> AudioDriver.renderedSignalFrames() >= MINIMUM_RENDERED_FRAMES);
                 Log.i(TAG, VERIFIED + " (" + AudioDriver.renderedSignalFrames() + " PCM frames)");
+                int highTone = awaitQueuedHighTone(states, queue, "automatic advance to HighTone");
+                Log.i(TAG, "Orbit automatic advance verified. Tone reached the end and HighTone rendered "
+                        + highTone + " Hz without a skip command");
             } finally {
                 send(thread, router, PLAYER + "Pause", EMPTY);
             }
@@ -228,18 +232,11 @@ final class PlaybackProbe {
             PlayerStream<PlayerState> states, PlayerStream<QueueState> queue) throws Exception {
         awaitTone(FixtureTrack.TONE);
         queue.await("the initial queue", state -> FixtureTrack.TONE.uri.equals(state.current) && QUEUE_DELIMITER.equals(state.next));
-        ByteArrayOutputStream add = new ByteArrayOutputStream();
-        ProbeProto.bytes(add, 1, contextTrack(FixtureTrack.HIGH_TONE));
-        command(thread, router, "AddToQueue", add.toByteArray());
-        queue.await("HighTone queued after Tone", state -> FixtureTrack.TONE.uri.equals(state.current)
-                && FixtureTrack.HIGH_TONE.uri.equals(state.next));
+        queueHighTone(thread, router, queue);
         Log.i(TAG, "Orbit queue verified: HighTone is next while Tone is current");
 
         command(thread, router, "SkipNext", EMPTY);
-        states.await("skip next to HighTone", state -> state.playing(FixtureTrack.HIGH_TONE));
-        queue.await("HighTone consumed from the queue", state -> FixtureTrack.HIGH_TONE.uri.equals(state.current)
-                && QUEUE_DELIMITER.equals(state.next) && FixtureTrack.TONE.uri.equals(state.previous));
-        int highTone = awaitTone(FixtureTrack.HIGH_TONE);
+        int highTone = awaitQueuedHighTone(states, queue, "skip next to HighTone");
         awaitAudio("HighTone played before skip previous", () -> AudioDriver.playbackHeadFrames() >= 3 * FRAMES_PER_TENTH_SECOND);
 
         AudioDriver.resetObservation();
@@ -253,6 +250,23 @@ final class PlaybackProbe {
         int tone = awaitTone(FixtureTrack.TONE);
         Log.i(TAG, "Orbit skip verified: Next rendered " + highTone + " Hz and Previous selected Tone at " + tone
                 + " Hz" + (previous.paused ? " after Resume" : ""));
+    }
+
+    private static void queueHighTone(NativeTimerManagerThreadImpl thread, NativeRouter router,
+            PlayerStream<QueueState> queue) throws Exception {
+        ByteArrayOutputStream add = new ByteArrayOutputStream();
+        ProbeProto.bytes(add, 1, contextTrack(FixtureTrack.HIGH_TONE));
+        command(thread, router, "AddToQueue", add.toByteArray());
+        queue.await("HighTone queued after Tone", state -> FixtureTrack.TONE.uri.equals(state.current)
+                && FixtureTrack.HIGH_TONE.uri.equals(state.next));
+    }
+
+    private static int awaitQueuedHighTone(PlayerStream<PlayerState> states, PlayerStream<QueueState> queue,
+            String phase) throws Exception {
+        states.await(phase, state -> state.playing(FixtureTrack.HIGH_TONE));
+        queue.await("HighTone consumed from the queue", state -> FixtureTrack.HIGH_TONE.uri.equals(state.current)
+                && QUEUE_DELIMITER.equals(state.next) && FixtureTrack.TONE.uri.equals(state.previous));
+        return awaitTone(FixtureTrack.HIGH_TONE);
     }
 
     private static int awaitTone(FixtureTrack track) throws Exception {

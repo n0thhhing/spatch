@@ -24,7 +24,7 @@ fi
 adb_device install -r "$here/../../dist/orbit-host.apk"
 played='Orbit played the local test track through AudioTrack'
 controls='Orbit (pause|resume|seek) verified'
-queue_and_skip='Orbit (queue|skip) verified'
+queue_events='Orbit (queue|skip|automatic advance) verified'
 verified='Both mock accounts verified separate Login5, OAuth and ProductState sessions.'
 previous_pid=''
 for launch in cold warm cold; do
@@ -51,18 +51,18 @@ for launch in cold warm cold; do
         count=$(printf '%s\n' "$events" | grep -Fc "$verified" || true)
         play_count=$(printf '%s\n' "$events" | grep -Fc "$played" || true)
         control_count=$(printf '%s\n' "$events" | grep -Ec "$controls" || true)
-        queue_count=$(printf '%s\n' "$events" | grep -Ec "$queue_and_skip" || true)
+        queue_count=$(printf '%s\n' "$events" | grep -Ec "$queue_events" || true)
         if [[ $count == "$expected" && $play_count == "$expected" && $control_count == $((3 * expected)) &&
-              $queue_count == $((2 * expected)) ]]; then
+              $queue_count == $((3 * expected)) ]]; then
             break
         fi
         sleep 0.25
     done
     if [[ $count != "$expected" || $play_count != "$expected" || $control_count != $((3 * expected)) ||
-          $queue_count != $((2 * expected)) ]]; then
+          $queue_count != $((3 * expected)) ]]; then
         printf '%s\n' "$events" >&2
         echo "The $launch launch did not complete the offline probe." >&2
         exit 1
     fi
-    printf '%s\n' "$events" | grep -E -e "$queue_and_skip" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -9
+    printf '%s\n' "$events" | grep -E -e "$queue_events" -e "$controls" -e "$played" -e 'Successive sessions for ' -e "$verified" | tail -10
 done
