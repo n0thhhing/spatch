@@ -18,6 +18,7 @@ public final class AudioDriver {
     private long toneFrame;
     private long writtenFrames;
     private int volume = FULL_VOLUME;
+    private int appliedVolume = -1;
     private boolean started;
     private boolean paused;
     private boolean stopAtEnd;
@@ -55,7 +56,7 @@ public final class AudioDriver {
             release();
             return 0;
         }
-        output.setVolume(volume / (float) FULL_VOLUME);
+        applyVolume();
         active = this;
         return PCM16;
     }
@@ -149,6 +150,7 @@ public final class AudioDriver {
             output.release();
             output = null;
         }
+        appliedVolume = -1;
         writtenFrames = 0;
         toneHz = 0;
         started = false;
@@ -191,7 +193,11 @@ public final class AudioDriver {
 
     public synchronized void setVolume(int value) {
         volume = Math.max(0, Math.min(value, FULL_VOLUME));
-        if (output != null) output.setVolume(volume / (float) FULL_VOLUME);
+        if (output != null) applyVolume();
+    }
+
+    private void applyVolume() {
+        appliedVolume = output.setVolume(volume / (float) FULL_VOLUME) == AudioTrack.SUCCESS ? volume : -1;
     }
 
     public synchronized int getVolume() { return volume; }
@@ -203,6 +209,14 @@ public final class AudioDriver {
             // Report a tone only after the playback head passes the buffer where it was measured.
             return driver.output != null && driver.volume > 0
                     && driver.observePosition() >= driver.toneFrame ? driver.toneHz : 0;
+        }
+    }
+
+    public static int outputVolume() {
+        AudioDriver driver = active;
+        if (driver == null) return -1;
+        synchronized (driver) {
+            return driver.appliedVolume;
         }
     }
 

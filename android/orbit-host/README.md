@@ -32,6 +32,8 @@ The repeat probe plays a two-track context and reads back Orbit’s repeat optio
 
 The shuffle probe starts from HighTone at the end of that context. Enabling shuffle moves Tone from history into the upcoming queue and Orbit advances to it. Disabling shuffle restores Tone followed by HighTone. The probe checks Orbit’s reported mode, the queue order, and the audible track after each natural transition.
 
+The native volume probe sends `ConnectVolumeService/VolumeSet` while HighTone is playing. It checks Android’s acceptance of quarter gain, half gain, zero gain, and restoration of half gain. The playback head must keep advancing through mute and unmute. The probe restores the original gain before teardown.
+
 Regenerate the local fixtures with FFmpeg from the repository root.
 
 ```sh

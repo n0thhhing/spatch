@@ -57,6 +57,9 @@ final class PlaybackProbe {
     private static final byte[] EMPTY = new byte[0];
     private static final int FRAMES_PER_TENTH_SECOND = 4_410;
     private static final int FORWARD_SEEK_MS = 2_000;
+    private static final int VOLUME_QUARTER = 16_384;
+    private static final int VOLUME_HALF = 32_768;
+    private static final String VOLUME = "sp://esperanto/spotify.connect.esperanto.proto.ConnectVolumeService/";
     private static final int TRANSITION_SEEK_MS = 3_000;
     private static final String VERIFIED = "Orbit played the local test track through AudioTrack";
     private static final String LOCAL_FILES = "sp://esperanto/spotify.local_files_esperanto.proto.LocalFiles/";
@@ -217,6 +220,7 @@ final class PlaybackProbe {
                 verifyQueueEnd(states, queue);
                 verifyRepeat(thread, router, states);
                 verifyShuffle(thread, router, states);
+                verifyVolume(thread, router);
             } finally {
                 send(thread, router, PLAYER + "Pause", EMPTY);
             }
@@ -380,6 +384,37 @@ final class PlaybackProbe {
         try (PlayerStream<QueueState> stream = new PlayerStream<>(thread, router, "GetQueue", QueueState::read)) {
             stream.await(phase, matches);
         }
+    }
+
+    private static void verifyVolume(NativeTimerManagerThreadImpl thread, NativeRouter router) throws Exception {
+        int original = AudioDriver.outputVolume();
+        if (original <= 0) throw new IOException("The test track did not start at an audible volume");
+        setVolume(thread, router, VOLUME_QUARTER);
+        setVolume(thread, router, VOLUME_HALF);
+        Log.i(TAG, "Orbit volume verified. AudioTrack accepted quarter and half gain");
+
+        setVolume(thread, router, 0);
+        int mutedHead = AudioDriver.playbackHeadFrames();
+        awaitAudio("playback while muted", () -> AudioDriver.outputVolume() == 0 && mutedHead >= 0
+                && AudioDriver.playbackHeadFrames() >= mutedHead + FRAMES_PER_TENTH_SECOND);
+        Log.i(TAG, "Orbit mute verified. AudioTrack accepted zero gain while its playback head advanced");
+
+        setVolume(thread, router, VOLUME_HALF);
+        int unmutedHead = AudioDriver.playbackHeadFrames();
+        awaitAudio("playback after unmute", () -> unmutedHead >= 0
+                && AudioDriver.playbackHeadFrames() >= unmutedHead + FRAMES_PER_TENTH_SECOND);
+        awaitTone(FixtureTrack.HIGH_TONE);
+        Log.i(TAG, "Orbit unmute verified. HighTone continued at the previous half gain");
+        if (original != VOLUME_HALF) setVolume(thread, router, original);
+    }
+
+    private static void setVolume(NativeTimerManagerThreadImpl thread, NativeRouter router, int volume)
+            throws Exception {
+        ByteArrayOutputStream payload = new ByteArrayOutputStream();
+        ProbeProto.number(payload, 1, volume);
+        long status = ProbeProto.numberOrZero(send(thread, router, VOLUME + "VolumeSet", payload.toByteArray()), 1);
+        if (status != 0) throw new IOException("Orbit VolumeSet returned status " + status);
+        awaitAudio("AudioTrack gain " + volume, () -> AudioDriver.outputVolume() == volume);
     }
 
     private static int awaitTone(FixtureTrack track) throws Exception {
