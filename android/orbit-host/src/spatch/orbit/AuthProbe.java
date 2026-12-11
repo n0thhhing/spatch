@@ -85,6 +85,15 @@ final class AuthProbe {
             // that a self-join deadlock. Spotify builds the scope via runBlocking on the cosmos thread with the
             // timer thread free — this mirrors that.
             NativeConnectivityManager mgr = NativeConnectivityManager.create(router, scheduler, analytics, true);
+            // Spotify creates Settings in its background scope from these same objects (p/td71.java) and hands it the
+            // full scope later; it owns the audio quality, gapless and offline settings and serves the Settings service.
+            com.spotify.settings.settingsimpl.NativeSettings nativeSettings = onCore(thread, () ->
+                    com.spotify.settings.settingsimpl.NativeSettings.create(thread, router, prefs, mgr, settings.getPath()));
+            runOnCore(thread, () -> nativeSettings.setDelegate(new com.spotify.settings.settings.SettingsDelegate() {
+                // Spotify only posts a notification when the private-session timer ends; the host has none to show.
+                public void onIncognitoModeDisabledByTimer() {}
+            }));
+            HostNetwork.watch(context, thread, mgr);
             NativeCredentialsStorage creds = PrefsCredentialsStorage.create(prefs, deviceId);
             NativeConnectionTypeProvider ctp = DefaultConnectionTypeProvider.create(mgr);
             NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
@@ -203,6 +212,7 @@ final class AuthProbe {
                             scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
                             null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
+            runOnCore(thread, () -> nativeSettings.enterAuthenticatedScope(fullScope, session));
             if (ui) {
                 // Step 4: the Spatch UI reaches the core through CoreBridge, which now routes to the router.
                 spatch.CoreBridge.install(new RouterTransport(thread, router));
