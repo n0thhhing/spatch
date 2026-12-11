@@ -427,6 +427,9 @@ final class AuthProbe {
             config.setDeviceId(deviceId);
             config.setDeviceHardwareModel(Build.MODEL);
             config.setDefaultHTTPUserAgent("Spotify/9.2.0.2053 Android/" + Build.VERSION.SDK_INT + " (" + Build.MODEL + ")");
+            // As Spotify's app does (p/m6l.java): the core obtains its client token itself (clienttoken.spotify.com),
+            // which login5 sign-in and some services such as playplay keys expect alongside the access token.
+            config.setEnableClientToken(true);
 
             StubTransport transport = new StubTransport();
 
