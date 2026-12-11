@@ -35,6 +35,7 @@ public final class OrbitPlaybackService extends Service {
 
     static final String ACTION_BOOT = "spatch.orbit.action.BOOT";
     static final String ACTION_SHUTDOWN = "spatch.orbit.action.SHUTDOWN";
+    static final String ACTION_SIGN_OUT = "spatch.orbit.action.SIGN_OUT";
     static final String ACTION_PLAY_PAUSE = "spatch.orbit.action.PLAY_PAUSE";
     static final String ACTION_PLAY = "spatch.orbit.action.PLAY";
     static final String ACTION_PAUSE = "spatch.orbit.action.PAUSE";
@@ -53,16 +54,18 @@ public final class OrbitPlaybackService extends Service {
     private static final int CMD_PLAY_URI = 7;
 
     interface BootListener {
-        void onBootUpdate(boolean ready, boolean uiMode, String message, Throwable error);
+        void onBootUpdate(boolean ready, boolean uiMode, boolean needsSignIn, String message, Throwable error);
     }
 
     private static final CopyOnWriteArrayList<BootListener> LISTENERS = new CopyOnWriteArrayList<>();
     private static volatile boolean booted;
     private static volatile boolean booting;
+    private static volatile boolean needsSignIn;
     private static volatile boolean uiMode;
     private static volatile boolean bridgeConnected;
     private static volatile String lastMessage;
     private static volatile Throwable lastError;
+    private static volatile OrbitPlaybackService activeService;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService bootExecutor = Executors.newSingleThreadExecutor();
@@ -90,9 +93,11 @@ public final class OrbitPlaybackService extends Service {
 
     static boolean isBooted() { return booted; }
     static boolean isBooting() { return booting; }
+    static boolean needsSignIn() { return needsSignIn; }
     static boolean isUiMode() { return uiMode; }
     static String lastMessage() { return lastMessage; }
     static Throwable lastError() { return lastError; }
+    static AuthProbe.PendingLogin pendingLogin() { return AuthProbe.currentPendingLogin(); }
 
     static void addBootListener(BootListener listener) {
         if (listener != null) LISTENERS.addIfAbsent(listener);
@@ -124,9 +129,23 @@ public final class OrbitPlaybackService extends Service {
         context.startService(intent);
     }
 
+    static void signOut(Context context) {
+        Intent intent = new Intent(context, OrbitPlaybackService.class);
+        intent.setAction(ACTION_SIGN_OUT);
+        context.startService(intent);
+    }
+
+    static void completeSignIn(String username, byte[] authBlob, String accessToken) {
+        OrbitPlaybackService service = activeService;
+        if (service != null) {
+            service.bootExecutor.execute(() -> service.runCompleteSignIn(username, authBlob, accessToken));
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
+        activeService = this;
         notificationManager = getSystemService(NotificationManager.class);
         ensureChannel();
         initMediaSession();
@@ -136,7 +155,11 @@ public final class OrbitPlaybackService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_SHUTDOWN.equals(action)) {
-            bootExecutor.execute(() -> runShutdown(true));
+            bootExecutor.execute(() -> runShutdown(true, false));
+            return START_NOT_STICKY;
+        }
+        if (ACTION_SIGN_OUT.equals(action)) {
+            bootExecutor.execute(() -> runShutdown(true, true));
             return START_NOT_STICKY;
         }
         if (ACTION_PLAY_PAUSE.equals(action)) {
@@ -188,15 +211,17 @@ public final class OrbitPlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        if (activeService == this) activeService = null;
         spatch.SpatchUi.setMediaListener(null);
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();
             mediaSession = null;
         }
-        if (AuthProbe.currentCore() != null) {
+        if (AuthProbe.currentCore() != null || AuthProbe.currentPendingLogin() != null) {
             bridgeConnected = false;
             booted = false;
+            needsSignIn = false;
             uiMode = false;
             // Core teardown blocks on the native timer thread, so run it off the main thread.
             new Thread(AuthProbe::shutdown, "Orbit teardown").start();
@@ -261,6 +286,7 @@ public final class OrbitPlaybackService extends Service {
 
     private void runBoot(String deviceId, String playUri, boolean wantUi) {
         booting = true;
+        needsSignIn = false;
         lastError = null;
         try {
             AuthProbe.LiveCore core = AuthProbe.currentCore();
@@ -269,20 +295,25 @@ public final class OrbitPlaybackService extends Service {
                 System.loadLibrary("orbit-jni-spotify");
                 Log.i(TAG, "Orbit JNI loaded in service");
                 String effectiveDeviceId = (deviceId != null && !deviceId.isEmpty()) ? deviceId : savedDeviceId(this);
-                if (effectiveDeviceId == null || effectiveDeviceId.isEmpty()) {
-                    throw new IllegalStateException("deviceId is required for cold boot");
-                }
-                getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putString(KEY_DEVICE_ID, effectiveDeviceId).apply();
                 AuthProbe.BootResult bootResult = AuthProbe.boot(getApplicationContext(), effectiveDeviceId);
                 core = bootResult.core;
                 result = bootResult.message;
+                if (bootResult.needsSignIn()) {
+                    needsSignIn = true;
+                    lastMessage = result;
+                    booting = false;
+                    notifyListeners(false, uiMode, true, result, null);
+                    mainHandler.post(this::demoteForSignIn);
+                    return;
+                }
                 if (core == null) {
                     lastMessage = result;
                     booting = false;
-                    notifyListeners(false, uiMode, result, null);
+                    notifyListeners(false, uiMode, false, result, null);
                     mainHandler.post(this::demoteIfIdle);
                     return;
                 }
+                getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putString(KEY_DEVICE_ID, core.deviceId).apply();
                 booted = true;
             } else {
                 result = core.summary + " (reattached)";
@@ -301,22 +332,52 @@ public final class OrbitPlaybackService extends Service {
             lastMessage = result;
             booting = false;
             Log.i(TAG, "Orbit service ready. " + result);
-            notifyListeners(true, uiMode, result, null);
+            notifyListeners(true, uiMode, false, result, null);
             scheduleSync();
         } catch (Throwable error) {
             booting = false;
             lastError = error;
             Log.e(TAG, "Orbit service boot failed", error);
-            notifyListeners(booted, uiMode, null, error);
+            notifyListeners(booted, uiMode, false, null, error);
             mainHandler.post(this::demoteIfIdle);
         }
     }
 
-    private void runShutdown(boolean stopService) {
+    private void runCompleteSignIn(String username, byte[] authBlob, String accessToken) {
+        booting = true;
+        needsSignIn = false;
+        lastError = null;
+        try {
+            AuthProbe.BootResult bootResult = AuthProbe.completeLogin(getApplicationContext(), username, authBlob, accessToken);
+            if (bootResult.core == null) {
+                booting = false;
+                lastMessage = bootResult.message;
+                notifyListeners(false, uiMode, false, bootResult.message, null);
+                return;
+            }
+            getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putString(KEY_DEVICE_ID, bootResult.core.deviceId).apply();
+            booted = true;
+            uiMode = true;
+            ensurePlayerBridge();
+            lastMessage = bootResult.message + "\nSpatch UI connected";
+            booting = false;
+            Log.i(TAG, "Orbit service ready after sign-in. " + lastMessage);
+            notifyListeners(true, true, false, lastMessage, null);
+            scheduleSync();
+        } catch (Throwable error) {
+            booting = false;
+            lastError = error;
+            Log.e(TAG, "Orbit post-login boot failed", error);
+            notifyListeners(false, uiMode, AuthProbe.currentPendingLogin() != null, null, error);
+        }
+    }
+
+    private void runShutdown(boolean stopService, boolean signOut) {
         spatch.SpatchUi.setMediaListener(null);
         bridgeConnected = false;
         booted = false;
         booting = false;
+        needsSignIn = false;
         uiMode = false;
         lastError = null;
         mainHandler.post(() -> {
@@ -329,9 +390,10 @@ public final class OrbitPlaybackService extends Service {
                 notificationManager.cancel(NOTIFICATION_ID);
             }
         });
-        AuthProbe.shutdown();
-        lastMessage = "Orbit core shut down";
-        notifyListeners(false, false, lastMessage, null);
+        if (signOut) AuthProbe.signOut();
+        else AuthProbe.shutdown();
+        lastMessage = signOut ? "Signed out" : "Orbit core shut down";
+        notifyListeners(false, false, false, lastMessage, null);
         if (stopService) {
             mainHandler.post(this::stopSelf);
         }
@@ -368,10 +430,10 @@ public final class OrbitPlaybackService extends Service {
         bridgeConnected = true;
     }
 
-    private void notifyListeners(boolean ready, boolean ui, String message, Throwable error) {
+    private void notifyListeners(boolean ready, boolean ui, boolean signInRequired, String message, Throwable error) {
         mainHandler.post(() -> {
             for (BootListener listener : LISTENERS) {
-                listener.onBootUpdate(ready, ui, message, error);
+                listener.onBootUpdate(ready, ui, signInRequired, message, error);
             }
         });
     }
@@ -520,8 +582,15 @@ public final class OrbitPlaybackService extends Service {
         inForeground = true;
     }
 
+    private void demoteForSignIn() {
+        if (inForeground) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            inForeground = false;
+        }
+    }
+
     private void demoteIfIdle() {
-        if (!booted && !playing && inForeground) {
+        if (!booted && !needsSignIn && !playing && inForeground) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             inForeground = false;
             stopSelf();

@@ -1,0 +1,363 @@
+package spatch.orbit;
+
+import com.spotify.concurrency.asyncimpl.NativeTimerManagerThreadImpl;
+import com.spotify.esperanto.esperanto.Transport;
+import io.reactivex.rxjava3.disposables.Disposable;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+// Minimal protobuf codec and Esperanto client for Orbit's built-in Login5 service
+// (spotify.authentication.login5.impl.proto.Login5) supporting email OTP and password sign-in.
+final class HostLogin5 {
+    static final String SERVICE = "spotify.authentication.login5.impl.proto.Login5";
+
+    enum Kind {
+        SUCCESS,
+        FAILURE,
+        CODE_REQUIRED,
+        SIGNUP_REQUIRED,
+        INTERACTION_REQUIRED,
+        AUTHN_PLATFORM_REQUIRED,
+        UNKNOWN
+    }
+
+    static final class Result {
+        final Kind kind;
+        final String username;
+        final String accessToken;
+        final byte[] authBlob;
+        final byte[] codeContext;
+        final int codeLength;
+        final String codeEmail;
+        final String interactionUrl;
+        final int failureCode;
+        final String message;
+
+        Result(Kind kind, String username, String accessToken, byte[] authBlob,
+                byte[] codeContext, int codeLength, String codeEmail,
+                String interactionUrl, int failureCode, String message) {
+            this.kind = kind;
+            this.username = username;
+            this.accessToken = accessToken;
+            this.authBlob = authBlob;
+            this.codeContext = codeContext;
+            this.codeLength = codeLength;
+            this.codeEmail = codeEmail;
+            this.interactionUrl = interactionUrl;
+            this.failureCode = failureCode;
+            this.message = message;
+        }
+    }
+
+    interface Callback {
+        void onResult(Result result);
+        void onError(Throwable error);
+    }
+
+    private final NativeTimerManagerThreadImpl thread;
+    private final Transport transport;
+    private volatile Disposable activeStream;
+
+    HostLogin5(NativeTimerManagerThreadImpl thread, Transport transport) {
+        this.thread = thread;
+        this.transport = transport;
+    }
+
+    void startEmailOtp(String email, String uiLocale, Callback callback) {
+        startAuthenticate(encodeEmailRequest(email, uiLocale), callback);
+    }
+
+    void startPasswordLogin(String id, String password, String uiLocale, Callback callback) {
+        startAuthenticate(encodePasswordRequest(id, password, uiLocale), callback);
+    }
+
+    private void startAuthenticate(byte[] request, Callback callback) {
+        cancel();
+        thread.post(() -> {
+            try {
+                activeStream = transport.callStream(SERVICE, "authenticate", request).subscribe(
+                        bytes -> callback.onResult(decodeResult(bytes)),
+                        callback::onError);
+            } catch (Throwable error) {
+                callback.onError(error);
+            }
+        });
+    }
+
+    String submitCode(byte[] contextBytes, String code) throws Exception {
+        byte[] reply = callSingle("codeRequiredProceed", encodeCodeProceedRequest(contextBytes, code));
+        return decodeProceedError(reply);
+    }
+
+    String resendCode(byte[] contextBytes) throws Exception {
+        byte[] reply = callSingle("codeRequiredResend", encodeCodeResendRequest(contextBytes));
+        return decodeProceedError(reply);
+    }
+
+    void cancel() {
+        Disposable d = activeStream;
+        activeStream = null;
+        if (d != null) {
+            thread.post(() -> {
+                if (!d.isDisposed()) d.dispose();
+            });
+        }
+    }
+
+    private byte[] callSingle(String method, byte[] payload) throws Exception {
+        CompletableFuture<byte[]> future = new CompletableFuture<>();
+        Disposable[] holder = new Disposable[1];
+        thread.post(() -> {
+            try {
+                holder[0] = transport.callSingle(SERVICE, method, payload).subscribe(
+                        bytes -> future.complete(bytes == null ? new byte[0] : bytes),
+                        future::completeExceptionally);
+            } catch (Throwable error) {
+                future.completeExceptionally(error);
+            }
+        });
+        try {
+            return future.get(15, TimeUnit.SECONDS);
+        } finally {
+            thread.post(() -> {
+                if (holder[0] != null && !holder[0].isDisposed()) holder[0].dispose();
+            });
+        }
+    }
+
+    // AuthenticateRequest{1: AuthenticateCredentials{13: EmailAddress{1: email}}, 3: ui_locale}.
+    static byte[] encodeEmailRequest(String email, String uiLocale) {
+        byte[] emailMsg = stringField(1, email);
+        byte[] creds = bytesField(13, emailMsg);
+        return concat(bytesField(1, creds), stringField(3, uiLocale == null ? "en" : uiLocale));
+    }
+
+    // AuthenticateRequest{1: AuthenticateCredentials{11: NativePassword{1: id, 2: password}}, 3: ui_locale}.
+    static byte[] encodePasswordRequest(String id, String password, String uiLocale) {
+        byte[] pwMsg = concat(stringField(1, id), stringField(2, password));
+        byte[] creds = bytesField(11, pwMsg);
+        return concat(bytesField(1, creds), stringField(3, uiLocale == null ? "en" : uiLocale));
+    }
+
+    // CodeRequiredProceedRequest{1: context, 2: code}.
+    static byte[] encodeCodeProceedRequest(byte[] contextBytes, String code) {
+        return concat(bytesField(1, contextBytes), stringField(2, code));
+    }
+
+    // CodeRequiredResendRequest{1: context}.
+    static byte[] encodeCodeResendRequest(byte[] contextBytes) {
+        return bytesField(1, contextBytes);
+    }
+
+    // AuthenticateResult oneof: 1=success, 2=failure, 3=codeRequired, 4=signupRequired, 5=interactionRequired, 6=authnPlatformRequired.
+    static Result decodeResult(byte[] payload) {
+        if (payload == null || payload.length == 0) {
+            return new Result(Kind.UNKNOWN, "", "", null, null, 0, "", "", 0, "Empty response from login5");
+        }
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 1 && r.wire == 2) return decodeSuccess(r.bytes());
+            if (r.field == 2 && r.wire == 2) return decodeFailure(r.bytes());
+            if (r.field == 3 && r.wire == 2) return decodeCodeRequired(r.bytes());
+            if (r.field == 4 && r.wire == 2) {
+                return new Result(Kind.SIGNUP_REQUIRED, "", "", null, null, 0, "", "", 0,
+                        "No Spotify account found for this address (signup required).");
+            }
+            if (r.field == 5 && r.wire == 2) return decodeInteractionRequired(r.bytes());
+            if (r.field == 6 && r.wire == 2) {
+                return new Result(Kind.AUTHN_PLATFORM_REQUIRED, "", "", null, null, 0, "", "", 0,
+                        "Spotify requested passkey/platform authentication, which is not supported here.");
+            }
+            r.skip();
+        }
+        return new Result(Kind.UNKNOWN, "", "", null, null, 0, "", "", 0, "Unrecognized login5 response");
+    }
+
+    private static Result decodeSuccess(byte[] payload) {
+        String username = "";
+        String accessToken = "";
+        byte[] authBlob = null;
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 1 && r.wire == 2) {
+                username = new String(r.bytes(), StandardCharsets.UTF_8);
+            } else if (r.field == 2 && r.wire == 2) {
+                Reader tok = new Reader(r.bytes());
+                while (tok.next()) {
+                    if (tok.field == 1 && tok.wire == 2) accessToken = new String(tok.bytes(), StandardCharsets.UTF_8);
+                    else tok.skip();
+                }
+            } else if (r.field == 3 && r.wire == 2) {
+                HostAuthStorage.StoredUser stored = HostAuthStorage.decodeAuthBlob(r.bytes());
+                if (stored != null) {
+                    if (username.isEmpty()) username = stored.username;
+                    authBlob = stored.authBlob;
+                }
+            } else {
+                r.skip();
+            }
+        }
+        return new Result(Kind.SUCCESS, username, accessToken, authBlob, null, 0, "", "", 0, "Signed in as " + username);
+    }
+
+    private static Result decodeFailure(byte[] payload) {
+        int code = 0;
+        String detail = "";
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 1 && r.wire == 0) {
+                code = (int) r.varint();
+            } else if (r.field == 2 && r.wire == 2) {
+                Reader unk = new Reader(r.bytes());
+                while (unk.next()) {
+                    if (unk.field == 1 && unk.wire == 0) code = (int) unk.varint();
+                    else if (unk.field == 2 && unk.wire == 2) detail = new String(unk.bytes(), StandardCharsets.UTF_8);
+                    else unk.skip();
+                }
+            } else {
+                r.skip();
+            }
+        }
+        String msg = detail.isEmpty() ? failureLabel(code) : (detail + " (code " + code + ")");
+        return new Result(Kind.FAILURE, "", "", null, null, 0, "", "", code, msg);
+    }
+
+    private static Result decodeCodeRequired(byte[] payload) {
+        byte[] ctx = null;
+        int len = 6;
+        String email = "";
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 1 && r.wire == 2) {
+                ctx = r.bytes();
+            } else if (r.field == 2 && r.wire == 2) {
+                Reader cc = new Reader(r.bytes());
+                while (cc.next()) {
+                    if (cc.field == 2 && cc.wire == 0) len = (int) cc.varint();
+                    else if (cc.field == 7 && cc.wire == 2) email = new String(cc.bytes(), StandardCharsets.UTF_8);
+                    else cc.skip();
+                }
+            } else {
+                r.skip();
+            }
+        }
+        String msg = "Enter the " + len + "-digit code sent to " + (email.isEmpty() ? "your email" : email);
+        return new Result(Kind.CODE_REQUIRED, "", "", null, ctx, len, email, "", 0, msg);
+    }
+
+    private static Result decodeInteractionRequired(byte[] payload) {
+        String url = "";
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 2 && r.wire == 2) url = new String(r.bytes(), StandardCharsets.UTF_8);
+            else r.skip();
+        }
+        return new Result(Kind.INTERACTION_REQUIRED, "", "", null, null, 0, "", url, 0,
+                "Spotify requested interactive web verification (InteractionRequired), which is not supported in the standalone host.");
+    }
+
+    static String decodeProceedError(byte[] payload) {
+        if (payload == null || payload.length == 0) return null;
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 2 && r.wire == 2) {
+                Reader err = new Reader(r.bytes());
+                while (err.next()) {
+                    if (err.field == 1 && err.wire == 0) {
+                        return "Code verification failed (error " + err.varint() + ")";
+                    }
+                    err.skip();
+                }
+                return "Code verification failed";
+            }
+            r.skip();
+        }
+        return null;
+    }
+
+    private static String failureLabel(int code) {
+        switch (code) {
+            case 1: return "Invalid credentials";
+            case 2: return "Invalid app";
+            case 3: return "Unsupported login protocol";
+            case 4: return "Timeout — try again";
+            case 5: return "Unknown login error";
+            case 6: return "Account not allowed";
+            case 7: return "Too many attempts — try again later";
+            case 8: return "Invalid argument";
+            case 9: return "Challenge required";
+            default: return "Sign-in failed (reason " + code + ")";
+        }
+    }
+
+    private static byte[] stringField(int field, String value) {
+        return bytesField(field, value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static byte[] bytesField(int field, byte[] value) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        varint(out, (field << 3) | 2);
+        varint(out, value.length);
+        out.write(value, 0, value.length);
+        return out.toByteArray();
+    }
+
+    private static void varint(ByteArrayOutputStream out, int v) {
+        while ((v & ~0x7F) != 0) {
+            out.write((v & 0x7F) | 0x80);
+            v >>>= 7;
+        }
+        out.write(v);
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] out = Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
+    }
+
+    private static final class Reader {
+        private final byte[] b;
+        private int pos;
+        int field;
+        int wire;
+
+        Reader(byte[] b) { this.b = b; }
+
+        boolean next() {
+            if (pos >= b.length) return false;
+            long tag = varint();
+            field = (int) (tag >>> 3);
+            wire = (int) (tag & 7);
+            return true;
+        }
+
+        long varint() {
+            long v = 0;
+            for (int shift = 0; shift < 64; shift += 7) {
+                byte x = b[pos++];
+                v |= (long) (x & 0x7F) << shift;
+                if ((x & 0x80) == 0) return v;
+            }
+            throw new IllegalArgumentException("bad varint");
+        }
+
+        byte[] bytes() {
+            int n = (int) varint();
+            byte[] out = Arrays.copyOfRange(b, pos, pos + n);
+            pos += n;
+            return out;
+        }
+
+        void skip() {
+            if (wire == 0) varint();
+            else if (wire == 2) pos += (int) varint();
+            else if (wire == 1) pos += 8;
+            else if (wire == 5) pos += 4;
+            else throw new IllegalArgumentException("unsupported wire type " + wire);
+        }
+    }
+}
