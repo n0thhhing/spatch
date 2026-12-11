@@ -42,7 +42,7 @@ pub fn values(state: &es::SettingsState) -> Vec<i32> {
     vec![
         state.play_explicit_content as i32,
         state.private_session as i32,
-        state.stream_quality,
+        if state.stream_non_metered_quality != 0 { state.stream_non_metered_quality } else { state.stream_quality },
         state.allow_audio_quality_downgrade as i32,
         state.download_over_3g as i32,
         state.normalize as i32,
@@ -92,6 +92,10 @@ pub fn write(key: &str, value: i32) -> Result<(), String> {
     let value = if setting.number { value } else { (value != 0) as i32 };
     bridge::call(SERVICE, setting.setter, &wrapper(value))?;
     if key == "stream_quality" {
+        // Orbit keeps metered (`audio.play_bitrate_enumeration`) and non-metered Wi-Fi/Ethernet
+        // (`audio.play_bitrate_non_metered_enumeration`) quality in separate prefs; write both so Spatch's single
+        // quality control applies on Wi-Fi as well as cellular.
+        bridge::call(SERVICE, "SetStreamNonMeteredQuality", &wrapper(value))?;
         // Spotify's own quality screen sets this device's quality through PlaybackSettings as well; with the live
         // remote config the Settings value alone leaves streaming where it was.
         let this = connect::devices(Duration::from_secs(5))?
@@ -103,12 +107,18 @@ pub fn write(key: &str, value: i32) -> Result<(), String> {
     Ok(())
 }
 
-/// `SetDeviceStreamQualityRequest{1: device_id, 2: quality}`; the quality numbers are the Settings ones
-/// (0 automatic, 1 low, 2 normal, 3 high, 4 very high, 5 lossless).
+/// `SetDeviceStreamQualityRequest{1: device_id, 2: quality}`. Settings' `BitrateLevel` uses 0..4 for
+/// auto..very-high and 5/6 for 16-bit/24-bit lossless, while `PlaybackSettings`' `DeviceStreamQuality` skips 5
+/// and uses 6/7 for lossless.
 pub fn device_quality_request(device_id: &str, quality: i32) -> Vec<u8> {
+    let device_quality = match quality {
+        5 => 6,
+        6 => 7,
+        other => other,
+    };
     let mut out = Vec::new();
     prost::encoding::string::encode(1, &device_id.to_string(), &mut out);
-    prost::encoding::int32::encode(2, &quality, &mut out);
+    prost::encoding::int32::encode(2, &device_quality, &mut out);
     out
 }
 
@@ -130,6 +140,9 @@ mod tests {
         assert_eq!(device_quality_request("ab", 4), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x04]);
         // Automatic (0) is still sent: proto3 omits it, and the core reads absent as 0.
         assert_eq!(device_quality_request("ab", 0), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x00]);
+        // Lossless (5/6 in Settings) maps to 6/7 in PlaybackSettings.
+        assert_eq!(device_quality_request("ab", 5), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x06]);
+        assert_eq!(device_quality_request("ab", 6), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x07]);
     }
 
     #[test]
@@ -139,5 +152,9 @@ mod tests {
         assert_eq!(v.len(), SETTINGS.len());
         let at = |key: &str| v[SETTINGS.iter().position(|s| s.key == key).unwrap()];
         assert_eq!((at("crossfade"), at("crossfade_time_seconds"), at("stream_quality"), at("normalize"), at("gapless")), (1, 6, 3, 1, 0));
+
+        let wifi = es::SettingsState { stream_quality: 2, stream_non_metered_quality: 4, ..Default::default() };
+        let wv = values(&wifi);
+        assert_eq!(wv[SETTINGS.iter().position(|s| s.key == "stream_quality").unwrap()], 4);
     }
 }
