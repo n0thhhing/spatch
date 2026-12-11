@@ -175,9 +175,10 @@ final class AuthProbe {
                     com.spotify.core.coreimpl.NativeApplicationScopeImpl.create(thread, router, prefs,
                             new com.spotify.core.coreimpl.ApplicationScopeConfiguration(cache.getPath(), settings.getPath()),
                             new DroppedEvents(), files));
-            // Remote config lookups get empty replies, so the core falls back to its built-in defaults.
+            // Remote config: last start's fetched values; a fresh fetch below is saved for the next start.
+            File remoteConfigFile = new File(settings, "remote-config.pb");
             com.spotify.remoteconfig.NativeRemoteConfigImpl remoteConfig = onCore(thread, () ->
-                    com.spotify.remoteconfig.NativeRemoteConfigImpl.createInternal(new SyncOnlyTransport(new byte[0])));
+                    com.spotify.remoteconfig.NativeRemoteConfigImpl.createInternal(HostRemoteConfig.load(remoteConfigFile)));
             com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl userDirectory = onCore(thread, () ->
                     com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl.create(canonical, cache.getPath(), settings.getPath()));
 
@@ -213,6 +214,7 @@ final class AuthProbe {
                             null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
             runOnCore(thread, () -> nativeSettings.enterAuthenticatedScope(fullScope, session));
+            HostRemoteConfig.refresh(remoteConfigFile);
             if (ui) {
                 // Step 4: the Spatch UI reaches the core through CoreBridge, which now routes to the router.
                 spatch.CoreBridge.install(new RouterTransport(thread, router));
@@ -246,18 +248,6 @@ final class AuthProbe {
 
         @Override public int send(byte[] eventName, byte[] payload, byte[] username, com.spotify.eventsender.api.EventPersistedCallback callback) {
             return 0;
-        }
-    }
-
-    // Answers every callSync with a fixed reply (remote config: an empty message means "use the default").
-    private static final class SyncOnlyTransport implements com.spotify.esperanto.esperanto.Transport {
-        private final byte[] reply;
-        SyncOnlyTransport(byte[] reply) { this.reply = reply; }
-        public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.never(); }
-        public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Observable.never(); }
-        public byte[] callSync(String service, String method, byte[] payload) {
-            android.util.Log.d("SpatchOrbitConfig", method + " " + new String(payload, java.nio.charset.StandardCharsets.UTF_8).replaceAll("[^\\x20-\\x7e]+", " ").trim());
-            return reply;
         }
     }
 
