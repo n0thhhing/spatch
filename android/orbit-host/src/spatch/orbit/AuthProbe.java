@@ -149,10 +149,9 @@ final class AuthProbe {
             String canonical = onCore(thread, session::getCanonicalUsername);
 
             // Stage D (p/y74.java cases 10/11): pubsub over a websocket transport, then the authenticated scope.
-            // The websocket transport never connects yet, so the dealer stays offline; the scope should still build.
             android.util.Log.i("SpatchOrbit", "session ok (" + canonical + "); creating pubsub");
             com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub =
-                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new IdleWebSocket(), thread, oauth, scope);
+                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new HostWebSocket(thread), thread, oauth, scope);
             com.spotify.connectivity.AuthenticatedScopeConfiguration authConfig = new com.spotify.connectivity.AuthenticatedScopeConfiguration();
             authConfig.setCachePath(cache.getPath());
             authConfig.setClientId(config.getClientId());
@@ -211,7 +210,7 @@ final class AuthProbe {
             com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope = onCore(thread, () ->
                     com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl.create(thread, router, prefs, remoteConfig, mgr,
                             scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
-                            null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
+                            null, location, new HostWebSocket(thread), new HostWebSocket(thread), crypto));
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
             runOnCore(thread, () -> nativeSettings.enterAuthenticatedScope(fullScope, session));
             HostRemoteConfig.refresh(remoteConfigFile);
@@ -257,16 +256,6 @@ final class AuthProbe {
         SingleOnlyTransport(byte[] reply) { this.reply = reply; }
         public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.just(reply); }
         public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Observable.never(); }
-        public byte[] callSync(String service, String method, byte[] payload) { return new byte[0]; }
-    }
-
-    // A WebSocketClient that never connects: connect streams nothing, sends report failure (success=false).
-    private static final class IdleWebSocket implements com.spotify.esperanto.esperanto.Transport {
-        public io.reactivex.rxjava3.core.Single<byte[]> callSingle(String service, String method, byte[] payload) { return io.reactivex.rxjava3.core.Single.never(); }
-        public io.reactivex.rxjava3.core.Observable<byte[]> callStream(String service, String method, byte[] payload) {
-            android.util.Log.i("SpatchOrbit", "websocket " + method + " (idle)");
-            return io.reactivex.rxjava3.core.Observable.never();
-        }
         public byte[] callSync(String service, String method, byte[] payload) { return new byte[0]; }
     }
 
