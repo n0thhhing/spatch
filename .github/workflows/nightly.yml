@@ -136,6 +136,9 @@ jobs:
           NIGHTLY_OUT: ${{ runner.temp }}/bundle
         run: |
           tools/nightly.sh "$GITHUB_SHA"
+          if [ -x android/orbit-host/build.sh ] && [ -d "$RUNNER_TEMP/bundle" ]; then
+            android/orbit-host/build.sh --template "$RUNNER_TEMP/bundle/spatch-orbit-template.apk"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: bundle

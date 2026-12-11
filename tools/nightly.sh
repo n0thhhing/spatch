@@ -18,7 +18,7 @@ patch_id=$(git -C "$repo" ls-tree -r "$sha" -- crates android Cargo.toml Cargo.l
 labels=$(gh release view "$tag" --json assets -q '.assets[] | [.name, (.label // "")] | @tsv' 2>/dev/null || true)
 changed() { ! printf '%s\n' "$labels" | awk -F '\t' -v name="$1" -v label="nightly-$2" '$1==name && $2==label {found=1} END {exit !found}'; }
 patches=false
-if changed spatch-bundle.zip "$patch_id"; then patches=true; fi
+if changed spatch-bundle.zip "$patch_id" || changed spatch-orbit-template.apk "$patch_id"; then patches=true; fi
 if [ "${NIGHTLY_CHECK:-}" = 1 ]; then
     printf 'patches=%s\n' "$patches"
     exit 0
@@ -57,6 +57,7 @@ cd "$out"
 shasum -a 256 spatch-bundle.zip > spatch-bundle.sha256
 # Labels carry immutable component identities.
 set -- "spatch-bundle.zip#nightly-$patch_id"
+[ ! -f spatch-orbit-template.apk ] || set -- "$@" "spatch-orbit-template.apk#nightly-$patch_id"
 
 notes="Spatch nightly through $short, $(git -C "$repo" log -1 --format=%s "$sha"), for Spotify $version. Not released and less tested: turn on Nightly patches in Spatch Manager 0.9.0 or later to use it."
 git -C "$repo" tag -f "$tag" "$sha" >/dev/null
