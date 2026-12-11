@@ -8,6 +8,7 @@ import android.widget.TextView;
 
 public final class OrbitActivity extends Activity {
     private static final String TAG = "SpatchOrbit";
+    private boolean uiReady;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -20,18 +21,29 @@ public final class OrbitActivity extends Activity {
 
         String deviceId = getIntent() == null ? null : getIntent().getStringExtra("deviceId");
         String playUri = getIntent() == null ? null : getIntent().getStringExtra("play");
+        boolean ui = getIntent() != null && getIntent().getBooleanExtra("ui", false);
         status.setText("Starting Orbit…");
-        new Thread(() -> probe(status, deviceId, playUri), "Orbit bootstrap").start();
+        new Thread(() -> probe(status, deviceId, playUri, ui), "Orbit bootstrap").start();
     }
 
-    private void probe(TextView status, String deviceId, String playUri) {
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (uiReady) spatch.SpatchApp.resumed(this);
+    }
+
+    private void probe(TextView status, String deviceId, String playUri, boolean ui) {
         try {
             System.loadLibrary("orbit-jni-spotify");
             Log.i(TAG, "Orbit JNI loaded");
             if (deviceId != null && !deviceId.isEmpty()) {
-                String result = AuthProbe.run(getApplicationContext(), deviceId, playUri);
+                String result = AuthProbe.run(getApplicationContext(), deviceId, playUri, ui);
                 Log.i(TAG, "Orbit auth probe. " + result);
                 show(status, "Orbit authenticated probe\n\n" + result);
+                if (ui) runOnUiThread(() -> {
+                    uiReady = true;
+                    if (!isDestroyed()) spatch.SpatchApp.resumed(this);
+                });
             } else {
                 String result = OrbitBoot.probe(getApplicationContext());
                 Log.i(TAG, "Orbit Esperanto reply verified. " + result);

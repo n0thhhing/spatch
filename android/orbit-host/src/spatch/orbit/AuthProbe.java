@@ -31,7 +31,7 @@ import java.util.concurrent.FutureTask;
 final class AuthProbe {
     private AuthProbe() {}
 
-    static synchronized String run(Context context, String deviceId, String playUri) throws Exception {
+    static synchronized String run(Context context, String deviceId, String playUri, boolean ui) throws Exception {
         NativeClassLoader.setClassLoader(AuthProbe.class.getClassLoader());
         File cache = directory(context.getCacheDir(), "orbit-auth");
         File settings = directory(context.getNoBackupFilesDir(), "orbit-auth");
@@ -203,6 +203,12 @@ final class AuthProbe {
                             scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
                             null, location, new IdleWebSocket(), new IdleWebSocket(), crypto));
             if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
+            if (ui) {
+                // Step 4: the Spatch UI reaches the core through CoreBridge, which now routes to the router.
+                spatch.CoreBridge.install(new RouterTransport(thread, router));
+                keepCoreAlive = true;
+                return "FULL SCOPE CREATED. Spatch UI connected";
+            }
             if (playUri != null) {
                 android.util.Log.i("SpatchOrbit", "full scope ok; playing " + playUri);
                 // Playback keeps running in the core after the probe reports; stopping the core thread under a live

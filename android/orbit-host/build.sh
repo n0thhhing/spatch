@@ -32,18 +32,38 @@ if [[ ${hash%% *} != a837f367fb801893eee176c64858371c28222e647db0b865e9cf924d023
     exit 1
 fi
 
+# The Spatch UI's Rust library, built for the device the way nightly CI builds it. cmake (whisper-rs) can't find the
+# NDK through Homebrew's symlink, so the NDK variables carry its real path.
+app_lib=assets/spatch/libspatch_app.so
+mkdir -p "$work/$(dirname "$app_lib")"
+if [[ -n ${SPATCH_APP_SO:-} ]]; then
+    cp "$SPATCH_APP_SO" "$work/$app_lib"
+else
+    ndk=$(readlink -f "${ANDROID_NDK_HOME:-/opt/homebrew/share/android-ndk}")
+    ANDROID_NDK_HOME="$ndk" ANDROID_NDK_ROOT="$ndk" ANDROID_NDK="$ndk" CARGO_TARGET_DIR="$repo/target" \
+        cargo ndk -t arm64-v8a -P 29 build --release --locked --manifest-path "$repo/crates/core/Cargo.toml"
+    cp "$repo/target/aarch64-linux-android/release/libspatch_app.so" "$work/$app_lib"
+fi
+
 sources=()
 python3 "$here/emit-bindings.py" "$here/jni-abi.tsv" "$work/bindings"
+# The host's own classes and bindings, the Spatch UI, and compile-only stubs for the Spotify protobuf types
+# SpotifyWeb names (its webgate calls fail at runtime here until the host has a webgate of its own).
 while IFS= read -r -d '' source; do
     sources+=("$source")
-done < <(find "$here/src" "$work/bindings" -name '*.java' -print0)
+done < <(find "$here/src" "$work/bindings" "$repo/android/ui" -name '*.java' -print0)
+stubs="$repo/android/stubs/com/spotify"
+stub_sources=("$stubs/playlist4/proto/Playlist4ApiProto.java" "$stubs/searchview/proto/MainViewResponse.java" \
+    "$stubs/lyrics/serviceretrofit/proto/v3/LyricsWrapperResponse.java")
 libs=$(printf '%s:' "$here"/libs/*.jar)
-javac --release 11 -cp "$android:$libs" -d "$work/classes" "${sources[@]}"
+javac --release 11 -nowarn -cp "$android:$libs" -d "$work/classes" "${sources[@]}" "${stub_sources[@]}"
+# The stubs are compile-time only: they must not ship.
+rm -r "$work/classes/com/spotify/playlist4" "$work/classes/com/spotify/searchview" "$work/classes/com/spotify/lyrics"
 (cd "$work/classes" && jar cf "$work/host.jar" .)
 "$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar" "$here"/libs/*.jar
 "$bt/aapt2" link -I "$android" --manifest "$here/AndroidManifest.xml" --min-sdk-version 29 \
     --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$work/app.apk"
-(cd "$work" && zip -q -0 app.apk classes.dex "$lib")
+(cd "$work" && zip -q -0 app.apk classes.dex "$lib" "$app_lib")
 "$bt/zipalign" -P 16 -f 4 "$work/app.apk" "$work/aligned.apk"
 
 keystore="$HOME/.android/debug.keystore"
@@ -56,7 +76,7 @@ fi
     --v1-signing-enabled false --v4-signing-enabled false --out "$work/orbit-host.apk" "$work/aligned.apk"
 "$bt/apksigner" verify "$work/orbit-host.apk"
 "$bt/zipalign" -c -P 16 4 "$work/orbit-host.apk"
-diff -u <(printf '%s\n' AndroidManifest.xml classes.dex "$lib" resources.arsc) \
+diff -u <(printf '%s\n' AndroidManifest.xml "$app_lib" classes.dex "$lib" resources.arsc) \
     <(unzip -Z1 "$work/orbit-host.apk" | LC_ALL=C sort)
 cmp "$work/$lib" <(unzip -p "$work/orbit-host.apk" "$lib")
 

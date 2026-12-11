@@ -39,6 +39,12 @@ public final class CoreBridge implements Transport {
         return new CoreBridge(t);
     }
 
+    /** The headless host has no ClientBase hook: it hands over its one transport, which reaches every core service. */
+    public static void install(Transport transport) {
+        fallback = transport;
+        if (!ALL.contains(transport)) ALL.add(transport);
+    }
+
     private void seen(String service) {
         if (service != null) SERVICES.putIfAbsent(service, inner);
     }
