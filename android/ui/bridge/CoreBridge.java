@@ -219,6 +219,11 @@ public final class CoreBridge implements Transport {
     private static volatile Object webgate;
 
     /** Hook: t4c0.B's app factory, excluding vhg0's separate native-playback factory. */
+    /** The headless host's own webgate: any object with createWebgateService(Class, String) returning a SpotifyWeb. */
+    public static void installWebgate(Object maker) {
+        webgate = maker;
+    }
+
     public static void webgate(Object maker, Object assertion) {
         if (assertion != null && assertion.getClass().getName().equals("p.S_AppWebgateAssertion")) webgate = maker;
     }

@@ -206,6 +206,7 @@ final class AuthProbe {
             if (ui) {
                 // Step 4: the Spatch UI reaches the core through CoreBridge, which now routes to the router.
                 spatch.CoreBridge.install(new RouterTransport(thread, router));
+                spatch.CoreBridge.installWebgate(new HostWebgate());
                 keepCoreAlive = true;
                 return "FULL SCOPE CREATED. Spatch UI connected";
             }

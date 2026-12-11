@@ -19,6 +19,10 @@ import java.util.concurrent.Executors;
 // per request the core builds a NativeHttpConnection (which is the HttpConnection callback target) and calls
 // delegate.send. We run the request on a worker and stream the response back through the native callbacks.
 public final class OrbitHttp implements HttpConnectionFactory {
+    // shortcut: the host webgate borrows the newest access token the core itself sends to Spotify; the core refreshes
+    // it as it works, so it stays current while the core is busy. Upgrade to asking login5 directly if it goes stale.
+    static volatile String bearer;
+
     private static final ExecutorService IO = Executors.newCachedThreadPool();
 
     @Override public HttpConnectionDelegate createDelegate() {
@@ -74,6 +78,10 @@ public final class OrbitHttp implements HttpConnectionFactory {
             // Request headers arrive in the NativeHelpers "name\0value\0" encoding (Spotify decodes them the same way).
             for (java.util.Map.Entry<String, String> header : com.spotify.jvm.jni.NativeHelpers.byteArrayToMap(headers).entrySet()) {
                 c.addRequestProperty(header.getKey(), header.getValue());
+                if (header.getKey().equalsIgnoreCase("Authorization") && header.getValue().startsWith("Bearer ")
+                        && c.getURL().getHost().endsWith(".spotify.com")) {
+                    bearer = header.getValue();
+                }
             }
         }
 
