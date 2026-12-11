@@ -29,9 +29,45 @@ import java.util.concurrent.FutureTask;
 // and Spotify's own native connectivity defaults. Does NOT yet wire the HTTP factory, setMobileDeviceInfo,
 // oauth/login5, or the session — it reports whether the scope object is created, or the native wall it hits.
 final class AuthProbe {
+    static final class LiveCore {
+        final String deviceId;
+        final String canonicalUsername;
+        final RouterTransport transport;
+        final String summary;
+        // Retain strong references to every native-backed core object for the lifetime of the service.
+        @SuppressWarnings("unused") private final Object[] retained;
+
+        LiveCore(String deviceId, String canonicalUsername, RouterTransport transport, String summary, Object... retained) {
+            this.deviceId = deviceId;
+            this.canonicalUsername = canonicalUsername;
+            this.transport = transport;
+            this.summary = summary;
+            this.retained = retained;
+        }
+    }
+
+    static final class BootResult {
+        final LiveCore core;
+        final String message;
+
+        BootResult(LiveCore core, String message) {
+            this.core = core;
+            this.message = message;
+        }
+    }
+
+    private static LiveCore liveCore;
+
     private AuthProbe() {}
 
-    static synchronized String run(Context context, String deviceId, String playUri, boolean ui) throws Exception {
+    static synchronized LiveCore currentCore() {
+        return liveCore;
+    }
+
+    static synchronized BootResult boot(Context context, String deviceId) throws Exception {
+        if (liveCore != null) {
+            return new BootResult(liveCore, liveCore.summary);
+        }
         NativeClassLoader.setClassLoader(AuthProbe.class.getClassLoader());
         File cache = directory(context.getCacheDir(), "orbit-auth");
         File settings = directory(context.getNoBackupFilesDir(), "orbit-auth");
@@ -99,13 +135,13 @@ final class AuthProbe {
             NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
             NativeTrafficSetupImpl traffic = NativeTrafficSetupImpl.create();
             NativeApplicationScope scope = NativeApplicationScope.create(thread, router, analytics, ctp, cpp, creds, config, transport, traffic, files);
-            if (scope == null) return "connectivity application scope: null";
+            if (scope == null) return new BootResult(null, "connectivity application scope: null");
 
             // Stage B: oauth setup + session, using the captured stored credential (pushed to the app's external
             // files dir as "<username>\n<base64 authBlob>"; never shipped in the APK or committed).
             File credFile = new File(context.getExternalFilesDir(null), "creds.txt");
             if (!credFile.isFile()) {
-                return "connectivity application scope created: true (no creds.txt; stopped before session)";
+                return new BootResult(null, "connectivity application scope created: true (no creds.txt; stopped before session)");
             }
             String[] lines = new String(java.nio.file.Files.readAllBytes(credFile.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim().split("\n");
             String username = lines[0].trim();
@@ -145,7 +181,7 @@ final class AuthProbe {
                     com.spotify.connectivity.auth.NativeSession.createNativeSessionWithoutAp(
                             thread, scope, unenc, oauth, productState, deviceId);
 
-            if (session == null) return "scope created, session NULL";
+            if (session == null) return new BootResult(null, "scope created, session NULL");
             String canonical = onCore(thread, session::getCanonicalUsername);
 
             // Stage D (p/y74.java cases 10/11): pubsub over a websocket transport, then the authenticated scope.
@@ -166,7 +202,7 @@ final class AuthProbe {
             android.util.Log.i("SpatchOrbit", "pubsub " + (pubsub != null) + "; creating authenticated scope");
             com.spotify.connectivity.NativeAuthenticatedScope authScope = onCore(thread, () -> com.spotify.connectivity.NativeAuthenticatedScope.create(
                     thread, router, scope, session, pubsub, analytics, authConfig, files));
-            if (authScope == null) return "session created (" + canonical + "), authenticated scope NULL";
+            if (authScope == null) return new BootResult(null, "session created (" + canonical + "), authenticated scope NULL");
 
             // Stage E (p/kan.java b()): the full authenticated scope, the one that hosts the player.
             android.util.Log.i("SpatchOrbit", "authenticated scope ok; creating full scope");
@@ -211,25 +247,22 @@ final class AuthProbe {
                     com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl.create(thread, router, prefs, remoteConfig, mgr,
                             scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
                             null, location, new HostWebSocket(thread), new HostWebSocket(thread), crypto));
-            if (fullScope == null) return "authenticated scope created (" + canonical + "), full scope NULL";
+            if (fullScope == null) return new BootResult(null, "authenticated scope created (" + canonical + "), full scope NULL");
             runOnCore(thread, () -> nativeSettings.enterAuthenticatedScope(fullScope, session));
             HostRemoteConfig.refresh(remoteConfigFile);
-            if (ui) {
-                // Step 4: the Spatch UI reaches the core through CoreBridge, which now routes to the router.
-                spatch.CoreBridge.install(new RouterTransport(thread, router));
-                spatch.CoreBridge.installWebgate(new HostWebgate());
-                keepCoreAlive = true;
-                return "FULL SCOPE CREATED. Spatch UI connected";
-            }
-            if (playUri != null) {
-                android.util.Log.i("SpatchOrbit", "full scope ok; playing " + playUri);
-                // Playback keeps running in the core after the probe reports; stopping the core thread under a live
-                // player crashes it, so the core is left up for the life of the process.
-                keepCoreAlive = true;
-                return "FULL SCOPE CREATED. " + PlayProbe.run(new RouterTransport(thread, router), playUri, 45_000);
-            }
-            return "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
+
+            RouterTransport routerTransport = new RouterTransport(thread, router);
+            spatch.CoreBridge.install(routerTransport);
+            spatch.CoreBridge.installWebgate(new HostWebgate());
+            keepCoreAlive = true;
+
+            String summary = "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
                     + " (crypto " + (crypto != null) + ", product state " + productState.size() + " keys)";
+            liveCore = new LiveCore(deviceId, canonical, routerTransport, summary,
+                    thread, router, prefs, files, mgr, nativeSettings, creds, ctp, cpp, traffic, scope,
+                    login5Setup, oauth, session, pubsub, authScope, coreScope, remoteConfig, userDirectory,
+                    plugins, foreground, crypto, fullScope);
+            return new BootResult(liveCore, summary);
 
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer

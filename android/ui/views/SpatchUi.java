@@ -944,11 +944,31 @@ public final class SpatchUi extends FrameLayout {
     }
 
     private static volatile java.lang.ref.WeakReference<SpatchUi> activeUi;
+    private static volatile Runnable mediaListener;
     private final long[] revisions = new long[5];
+
+    /** Registers a callback invoked on any thread whenever native playback or app state changes. */
+    public static void setMediaListener(Runnable listener) {
+        mediaListener = listener;
+    }
+
+    /** Registers SpatchUi with the Rust core before any Activity view mounts, for background services. */
+    public static void attachNative() { nativeAttachUi(); }
+
+    /** Opens the Rust ContextPlayer state stream once; returns true while connected. */
+    public static boolean connectPlayer() { return nativeConnect(); }
+
+    /** Reads the packed player state array if its revision differs from `revision`, else null. */
+    public static String[] playerState(long revision) { return widgetState(revision); }
+
+    /** Dispatches a player command (0 pause, 1 resume, 2 previous, 3 next, 4 seek, 7 play) on the command executor. */
+    public static void sendPlayerCommand(int action, long value, String target) { widgetCommand(action, value, target); }
 
     /** Called by Rust (from any thread) whenever player, library, playlist, or download state changes. */
     static boolean onNativeChange() {
         SpatchWidget.changed();
+        Runnable media = mediaListener;
+        if (media != null) media.run();
         java.lang.ref.WeakReference<SpatchUi> ref = activeUi;
         SpatchUi ui = ref == null ? null : ref.get();
         if (ui == null || !ui.isAttachedToWindow() || ui.getWindowVisibility() != VISIBLE) return false;

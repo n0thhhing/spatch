@@ -13,6 +13,14 @@ final class PlayProbe {
 
     private PlayProbe() {}
 
+    static String play(Transport player, String uri) {
+        byte[] reply = player.callSingle(PLAYER, "Play", playRequest(uri)).blockingGet();
+        // ResponseWithReasons: field 1 is the error enum (absent means OK), field 2 the reasons text.
+        String result = "Play " + uri + " -> " + (reply.length == 0 ? "OK" : printable(reply));
+        Log.i(TAG, result);
+        return result;
+    }
+
     static String run(Transport player, String uri, long listenMillis) throws Exception {
         Disposable state = player.callStream(PLAYER, "GetState", new byte[0])
                 .subscribe(bytes -> Log.i(TAG, "state " + bytes.length + "B " + printable(bytes)),
