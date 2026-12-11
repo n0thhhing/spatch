@@ -58,6 +58,7 @@ class	com/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetup
 class	com/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration
 interface	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
 class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainFactoryImpl
+	implements	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
 	field	nThis	J
 	method	<init>	()V
 	native	createNative	(ZIIZFF)Lcom/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl;
@@ -273,6 +274,7 @@ class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 class	com/spotify/core/http/HttpOptions
 	method	<init>	(JJZIIZ)V
 class	com/spotify/coremediarenderer/bridge/CmrBridge
+	implements	com/spotify/coremediarenderer/bridge/NativeCmrBridge
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -298,6 +300,7 @@ interface	com/spotify/cosmos/cosmosimpl/Scheduler
 interface	com/spotify/esperanto/esperanto/CoroutineCancellable
 interface	com/spotify/esperanto/esperanto/CoroutineTransport
 class	com/spotify/esperanto/esperantoimpl/NativeCoroutineCancellable
+	implements	com/spotify/esperanto/esperanto/CoroutineCancellable
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
@@ -319,6 +322,7 @@ interface	com/spotify/eventsender/api/EventSenderCoreBridge
 	method	queueMetricsDataSnapshotForSending	([B[B)V
 	method	send	([B[B[BLcom/spotify/eventsender/api/EventPersistedCallback;)I
 class	com/spotify/eventsender/eventsenderimpl/NativeEventPersistedCallback
+	implements	com/spotify/eventsender/api/EventPersistedCallback
 	field	nThis	J
 	method	<init>	()V
 	native	destroy	()V
