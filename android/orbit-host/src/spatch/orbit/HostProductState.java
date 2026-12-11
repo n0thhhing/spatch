@@ -170,7 +170,11 @@ final class HostProductState {
 
         void skip() {
             if (wire == 0) varint();
-            else if (wire == 2) pos += (int) varint();
+            else if (wire == 2) {
+                // Read the length first: `pos += varint()` would add it to pos as it was before the length bytes.
+                int n = (int) varint();
+                pos += n;
+            }
             else if (wire == 1) pos += 8;
             else if (wire == 5) pos += 4;
             else throw new IllegalArgumentException("unsupported wire type " + wire);
