@@ -10,9 +10,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 // Minimal protobuf codec and Esperanto client for Orbit's built-in Login5 service
-// (spotify.authentication.login5.impl.proto.Login5) supporting email OTP and password sign-in.
+// (spotify.authentication.login5.impl.proto.Login5): email code, password, and Spotify's web sign-in.
 final class HostLogin5 {
     static final String SERVICE = "spotify.authentication.login5.impl.proto.Login5";
+    // AuthenticateRequest.interaction_callback_uri as Spotify sets it (EsAuthenticateRequest.q()); login5 rejects
+    // requests without it (badRequest), and web sign-in redirects here when the user finishes.
+    static final String CALLBACK_URI = "https://auth-callback.spotify.com/r/android/music/login";
 
     enum Kind {
         SUCCESS,
@@ -29,7 +32,8 @@ final class HostLogin5 {
         final String username;
         final String accessToken;
         final byte[] authBlob;
-        final byte[] codeContext;
+        /** The challenge context a code or web sign-in proceeds with. */
+        final byte[] context;
         final int codeLength;
         final String codeEmail;
         final String interactionUrl;
@@ -37,13 +41,13 @@ final class HostLogin5 {
         final String message;
 
         Result(Kind kind, String username, String accessToken, byte[] authBlob,
-                byte[] codeContext, int codeLength, String codeEmail,
+                byte[] context, int codeLength, String codeEmail,
                 String interactionUrl, int failureCode, String message) {
             this.kind = kind;
             this.username = username;
             this.accessToken = accessToken;
             this.authBlob = authBlob;
-            this.codeContext = codeContext;
+            this.context = context;
             this.codeLength = codeLength;
             this.codeEmail = codeEmail;
             this.interactionUrl = interactionUrl;
@@ -59,6 +63,8 @@ final class HostLogin5 {
 
     private final NativeTimerManagerThreadImpl thread;
     private final Transport transport;
+    // AuthenticateRequest.flow_id: a UUID Spotify creates once and sends with every sign-in request (p/nxt.java).
+    private final String flowId = java.util.UUID.randomUUID().toString();
     private volatile Disposable activeStream;
 
     HostLogin5(NativeTimerManagerThreadImpl thread, Transport transport) {
@@ -67,11 +73,16 @@ final class HostLogin5 {
     }
 
     void startEmailOtp(String email, String uiLocale, Callback callback) {
-        startAuthenticate(encodeEmailRequest(email, uiLocale), callback);
+        startAuthenticate(encodeEmailRequest(email, uiLocale, flowId), callback);
     }
 
     void startPasswordLogin(String id, String password, String uiLocale, Callback callback) {
-        startAuthenticate(encodePasswordRequest(id, password, uiLocale), callback);
+        startAuthenticate(encodePasswordRequest(id, password, uiLocale, flowId), callback);
+    }
+
+    /** Spotify's web sign-in: login5 answers INTERACTION_REQUIRED with a page the user signs in on. */
+    void startWebLogin(String loginHint, String uiLocale, Callback callback) {
+        startAuthenticate(encodeWebRequest(loginHint, uiLocale, flowId), callback);
     }
 
     private void startAuthenticate(byte[] request, Callback callback) {
@@ -95,6 +106,15 @@ final class HostLogin5 {
     String resendCode(byte[] contextBytes) throws Exception {
         byte[] reply = callSingle("codeRequiredResend", encodeCodeResendRequest(contextBytes));
         return decodeProceedError(reply);
+    }
+
+    /**
+     * Finishes a web sign-in with the callback's interactRef and hash; the result (success or failure) then arrives
+     * on the authenticate stream, which must still be open. Returns an error message, or null when accepted.
+     */
+    String proceedInteraction(byte[] contextBytes, String interactRef, String hash) throws Exception {
+        byte[] reply = callSingle("interactionRequiredProceed", encodeInteractionProceedRequest(contextBytes, interactRef, hash));
+        return decodeInteractionProceedError(reply);
     }
 
     void cancel() {
@@ -128,18 +148,31 @@ final class HostLogin5 {
         }
     }
 
-    // AuthenticateRequest{1: AuthenticateCredentials{13: EmailAddress{1: email}}, 3: ui_locale}.
-    static byte[] encodeEmailRequest(String email, String uiLocale) {
+    // Every AuthenticateRequest: {1: AuthenticateCredentials{...}, 2: callback uri, 3: ui_locale, 5: flow_id}, the
+    // fields Spotify's own request builder sets (p/lh8.java); 4 (reCAPTCHA info) is only sent when Spotify asks.
+
+    // Credentials 13: EmailAddress{1: email}.
+    static byte[] encodeEmailRequest(String email, String uiLocale, String flowId) {
         byte[] emailMsg = stringField(1, email);
-        byte[] creds = bytesField(13, emailMsg);
-        return concat(bytesField(1, creds), stringField(3, uiLocale == null ? "en" : uiLocale));
+        return authenticateRequest(bytesField(13, emailMsg), uiLocale, flowId);
     }
 
-    // AuthenticateRequest{1: AuthenticateCredentials{11: NativePassword{1: id, 2: password}}, 3: ui_locale}.
-    static byte[] encodePasswordRequest(String id, String password, String uiLocale) {
+    // Credentials 11: NativePassword{1: id, 2: password}.
+    static byte[] encodePasswordRequest(String id, String password, String uiLocale, String flowId) {
         byte[] pwMsg = concat(stringField(1, id), stringField(2, password));
-        byte[] creds = bytesField(11, pwMsg);
-        return concat(bytesField(1, creds), stringField(3, uiLocale == null ? "en" : uiLocale));
+        return authenticateRequest(bytesField(11, pwMsg), uiLocale, flowId);
+    }
+
+    // Credentials 1: Password{1: login hint}: Spotify's web sign-in. login5 answers HTTP 400 without a hint.
+    static byte[] encodeWebRequest(String loginHint, String uiLocale, String flowId) {
+        byte[] password = loginHint == null || loginHint.isEmpty() ? new byte[0] : stringField(1, loginHint);
+        return authenticateRequest(bytesField(1, password), uiLocale, flowId);
+    }
+
+    private static byte[] authenticateRequest(byte[] credentials, String uiLocale, String flowId) {
+        byte[] head = concat(concat(bytesField(1, credentials), stringField(2, CALLBACK_URI)),
+                stringField(3, uiLocale == null ? "en" : uiLocale));
+        return concat(head, stringField(5, flowId));
     }
 
     // CodeRequiredProceedRequest{1: context, 2: code}.
@@ -150,6 +183,11 @@ final class HostLogin5 {
     // CodeRequiredResendRequest{1: context}.
     static byte[] encodeCodeResendRequest(byte[] contextBytes) {
         return bytesField(1, contextBytes);
+    }
+
+    // InteractionRequiredProceedRequest{1: context, 2: interaction_ref, 3: server_hash}.
+    static byte[] encodeInteractionProceedRequest(byte[] contextBytes, String interactRef, String hash) {
+        return concat(concat(bytesField(1, contextBytes), stringField(2, interactRef)), stringField(3, hash));
     }
 
     // AuthenticateResult oneof: 1=success, 2=failure, 3=codeRequired, 4=signupRequired, 5=interactionRequired, 6=authnPlatformRequired.
@@ -203,23 +241,15 @@ final class HostLogin5 {
         return new Result(Kind.SUCCESS, username, accessToken, authBlob, null, 0, "", "", 0, "Signed in as " + username);
     }
 
+    // AuthenticateFailure{1: code, 2: message}.
     private static Result decodeFailure(byte[] payload) {
         int code = 0;
         String detail = "";
         Reader r = new Reader(payload);
         while (r.next()) {
-            if (r.field == 1 && r.wire == 0) {
-                code = (int) r.varint();
-            } else if (r.field == 2 && r.wire == 2) {
-                Reader unk = new Reader(r.bytes());
-                while (unk.next()) {
-                    if (unk.field == 1 && unk.wire == 0) code = (int) unk.varint();
-                    else if (unk.field == 2 && unk.wire == 2) detail = new String(unk.bytes(), StandardCharsets.UTF_8);
-                    else unk.skip();
-                }
-            } else {
-                r.skip();
-            }
+            if (r.field == 1 && r.wire == 0) code = (int) r.varint();
+            else if (r.field == 2 && r.wire == 2) detail = new String(r.bytes(), StandardCharsets.UTF_8);
+            else r.skip();
         }
         String msg = detail.isEmpty() ? failureLabel(code) : (detail + " (code " + code + ")");
         return new Result(Kind.FAILURE, "", "", null, null, 0, "", "", code, msg);
@@ -248,15 +278,33 @@ final class HostLogin5 {
         return new Result(Kind.CODE_REQUIRED, "", "", null, ctx, len, email, "", 0, msg);
     }
 
+    // InteractionRequired{1: context, 2: interaction_url, 3: finish_url}.
     private static Result decodeInteractionRequired(byte[] payload) {
+        byte[] context = null;
         String url = "";
         Reader r = new Reader(payload);
         while (r.next()) {
-            if (r.field == 2 && r.wire == 2) url = new String(r.bytes(), StandardCharsets.UTF_8);
+            if (r.field == 1 && r.wire == 2) context = r.bytes();
+            else if (r.field == 2 && r.wire == 2) url = new String(r.bytes(), StandardCharsets.UTF_8);
             else r.skip();
         }
-        return new Result(Kind.INTERACTION_REQUIRED, "", "", null, null, 0, "", url, 0,
-                "Spotify requested interactive web verification (InteractionRequired), which is not supported in the standalone host.");
+        return new Result(Kind.INTERACTION_REQUIRED, "", "", null, context, 0, "", url, 0,
+                "Continue signing in on Spotify's page.");
+    }
+
+    // InteractionRequiredProceedResult oneof: 1=success, 2=error{1: unknownContext(0)}; an error with the default
+    // value has an empty body, so the field's presence is what counts.
+    static String decodeInteractionProceedError(byte[] payload) {
+        if (payload == null) return null;
+        Reader r = new Reader(payload);
+        while (r.next()) {
+            if (r.field == 2 && r.wire == 2) {
+                r.bytes();
+                return "Spotify didn't recognise this sign-in; start again.";
+            }
+            r.skip();
+        }
+        return null;
     }
 
     static String decodeProceedError(byte[] payload) {
@@ -278,17 +326,26 @@ final class HostLogin5 {
         return null;
     }
 
-    private static String failureLabel(int code) {
+    // AuthenticateFailure.code values (EsAuthenticateResult$AuthenticateFailure, enum p.iuz).
+    static String failureLabel(int code) {
         switch (code) {
-            case 1: return "Invalid credentials";
-            case 2: return "Invalid app";
-            case 3: return "Unsupported login protocol";
-            case 4: return "Timeout — try again";
-            case 5: return "Unknown login error";
-            case 6: return "Account not allowed";
-            case 7: return "Too many attempts — try again later";
-            case 8: return "Invalid argument";
-            case 9: return "Challenge required";
+            case 1: return "Sign-in was cancelled";
+            case 2: return "Spotify sent a reply this app doesn't understand";
+            case 3: return "Spotify refused the sign-in request";
+            case 4: return "Network error — check your connection";
+            case 5: return "This sign-in method isn't supported";
+            case 6: return "Invalid sign-in details";
+            case 7: return "Spotify had a problem — try again";
+            case 8: return "Wrong email, username or password";
+            case 9: return "Spotify rejected the request (bad request)";
+            case 10: return "Unsupported login protocol";
+            case 11: return "Timed out — try again";
+            case 12: return "No account found for that email or username";
+            case 13: return "Too many attempts — try again later";
+            case 14: return "Invalid phone number";
+            case 15: return "Try again later";
+            case 16: return "Sign-in check failed (hash mismatch)";
+            case 17: return "This account isn't allowed to sign in here";
             default: return "Sign-in failed (reason " + code + ")";
         }
     }

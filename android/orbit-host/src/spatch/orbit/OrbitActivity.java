@@ -5,11 +5,17 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.util.Log;
 import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -30,7 +36,9 @@ public final class OrbitActivity extends Activity {
     private Button modeToggle;
     private Button verifyButton;
     private Button resendButton;
+    private Button webButton;
     private TextView signInStatus;
+    private android.app.Dialog webDialog;
 
     private boolean uiReady;
     private boolean passwordMode;
@@ -109,6 +117,7 @@ public final class OrbitActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        closeWebDialog();
         OrbitPlaybackService.removeBootListener(bootListener);
         super.onDestroy();
     }
@@ -167,6 +176,11 @@ public final class OrbitActivity extends Activity {
         resendButton.setVisibility(View.GONE);
         resendButton.setOnClickListener(v -> resendOtpCode());
         box.addView(resendButton);
+
+        webButton = new Button(this);
+        webButton.setText("Sign in with Spotify (web)");
+        webButton.setOnClickListener(v -> startWebSignIn());
+        box.addView(webButton);
 
         signInStatus = new TextView(this);
         signInStatus.setTextColor(0xFFD0E8DD);
@@ -257,8 +271,12 @@ public final class OrbitActivity extends Activity {
                 signInStatus.setText("Signed in as " + result.username + ". Starting Spatch…");
                 OrbitPlaybackService.completeSignIn(result.username, result.authBlob, result.accessToken);
                 break;
+            case INTERACTION_REQUIRED:
+                signInStatus.setText(result.message);
+                openWebSignIn(result.interactionUrl, result.context);
+                break;
             case CODE_REQUIRED:
-                pendingCodeContext = result.codeContext;
+                pendingCodeContext = result.context;
                 codeInput.setText("");
                 codeInput.setVisibility(View.VISIBLE);
                 verifyButton.setVisibility(View.VISIBLE);
@@ -269,6 +287,118 @@ public final class OrbitActivity extends Activity {
                 signInStatus.setText(result.message);
                 break;
         }
+    }
+
+    /** Spotify's own sign-in page (any method it offers), entered by the user in an in-app browser. */
+    private void startWebSignIn() {
+        AuthProbe.PendingLogin pending = OrbitPlaybackService.pendingLogin();
+        if (pending == null) {
+            signInStatus.setText("Sign-in session is not ready yet.");
+            return;
+        }
+        String hint = emailInput.getText().toString().trim();
+        if (hint.isEmpty()) {
+            // login5 rejects a web sign-in without a login hint (HTTP 400); Spotify's app asks for it first too.
+            signInStatus.setText("Enter your email or username, then continue on Spotify's page.");
+            return;
+        }
+        pendingCodeContext = null;
+        codeInput.setVisibility(View.GONE);
+        verifyButton.setVisibility(View.GONE);
+        resendButton.setVisibility(View.GONE);
+        signInStatus.setText("Opening Spotify sign-in…");
+        pending.login5.startWebLogin(hint, Locale.getDefault().toLanguageTag(),
+                new HostLogin5.Callback() {
+                    @Override public void onResult(HostLogin5.Result result) {
+                        runOnUiThread(() -> handleLogin5Result(result));
+                    }
+
+                    @Override public void onError(Throwable error) {
+                        runOnUiThread(() -> signInStatus.setText("Sign-in error: " + error.getMessage()));
+                    }
+                });
+    }
+
+    private void openWebSignIn(String url, byte[] context) {
+        AuthProbe.PendingLogin pending = OrbitPlaybackService.pendingLogin();
+        Uri page = url == null ? null : Uri.parse(url);
+        if (pending == null || context == null || !isSpotifyPage(page)) {
+            signInStatus.setText("Spotify didn't give a sign-in page to open.");
+            return;
+        }
+        closeWebDialog();
+        WebView web = new WebView(this);
+        WebSettings settings = web.getSettings();
+        // Spotify's sign-in page is a script-driven app that keeps its state in web storage.
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        CookieManager.getInstance().setAcceptCookie(true);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri target = request.getUrl();
+                if (isCallback(target)) {
+                    finishWebSignIn(pending, context, target);
+                    return true;
+                }
+                // Stay on Spotify's own https pages; anything else (other apps, other sites) is not followed here.
+                return !isSpotifyPage(target);
+            }
+        });
+        android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        dialog.setContentView(web);
+        dialog.setOnCancelListener(d -> {
+            pending.login5.cancel();
+            signInStatus.setText("Sign-in cancelled.");
+        });
+        webDialog = dialog;
+        dialog.show();
+        web.loadUrl(page.toString());
+    }
+
+    private void finishWebSignIn(AuthProbe.PendingLogin pending, byte[] context, Uri callback) {
+        String ref = callback.getQueryParameter("interactRef");
+        if (ref == null) ref = callback.getQueryParameter("interact_ref");
+        String hash = callback.getQueryParameter("hash");
+        closeWebDialog();
+        if (ref == null || hash == null) {
+            signInStatus.setText("Spotify's sign-in page returned without a result; try again.");
+            pending.login5.cancel();
+            return;
+        }
+        signInStatus.setText("Finishing sign-in…");
+        String interactRef = ref;
+        new Thread(() -> {
+            try {
+                // The result itself (success or failure) arrives on the authenticate stream that is still open.
+                String error = pending.login5.proceedInteraction(context, interactRef, hash);
+                if (error != null) runOnUiThread(() -> signInStatus.setText(error));
+            } catch (Throwable error) {
+                runOnUiThread(() -> signInStatus.setText("Sign-in failed: " + error.getMessage()));
+            }
+        }, "Orbit login5 web").start();
+    }
+
+    private void closeWebDialog() {
+        android.app.Dialog dialog = webDialog;
+        webDialog = null;
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
+    // The callback Spotify's page redirects to when sign-in finishes (HostLogin5.CALLBACK_URI, or the app-scheme
+    // fallback Spotify also accepts).
+    static boolean isCallback(Uri uri) {
+        if (uri == null) return false;
+        boolean web = "https".equals(uri.getScheme()) && "auth-callback.spotify.com".equals(uri.getHost());
+        boolean app = "spotify-auth-music".equals(uri.getScheme()) && "callback".equals(uri.getHost());
+        return (web || app) && "/r/android/music/login".equals(uri.getPath());
+    }
+
+    static boolean isSpotifyPage(Uri uri) {
+        if (uri == null || !"https".equals(uri.getScheme()) || uri.getHost() == null) return false;
+        String host = uri.getHost();
+        return host.equals("spotify.com") || host.endsWith(".spotify.com");
     }
 
     private void submitOtpCode() {
