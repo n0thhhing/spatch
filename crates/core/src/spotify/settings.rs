@@ -2,12 +2,16 @@
 //! content...), read from and written to its core. The setters take Google's plain wrapper messages.
 
 use crate::bridge;
+use crate::spotify::connect;
 use crate::protos::com::spotify::settings::esperanto::proto as es;
 use prost::Message;
 use std::sync::mpsc;
 use std::time::Duration;
 
 pub const SERVICE: &str = "spotify.settings.esperanto.proto.Settings";
+/// Where the core takes streaming quality from when remote config turns on `use_playback_settings_audio_quality`
+/// (the live default): a per-device value, not the Settings one.
+pub const PLAYBACK_SETTINGS: &str = "spotify.playback_settings.esperanto.proto.PlaybackSettings";
 
 /// A setting Spatch offers, how Spotify names its setter, and whether it takes a bool or a number.
 pub struct Setting {
@@ -86,7 +90,26 @@ pub fn read(wait: Duration) -> Result<Vec<i32>, String> {
 pub fn write(key: &str, value: i32) -> Result<(), String> {
     let setting = SETTINGS.iter().find(|s| s.key == key).ok_or("Unknown setting")?;
     let value = if setting.number { value } else { (value != 0) as i32 };
-    bridge::call(SERVICE, setting.setter, &wrapper(value)).map(|_| ())
+    bridge::call(SERVICE, setting.setter, &wrapper(value))?;
+    if key == "stream_quality" {
+        // Spotify's own quality screen sets this device's quality through PlaybackSettings as well; with the live
+        // remote config the Settings value alone leaves streaming where it was.
+        let this = connect::devices(Duration::from_secs(5))?
+            .into_iter()
+            .find(|d| d.this_device)
+            .ok_or("Spotify didn’t list this device")?;
+        bridge::call(PLAYBACK_SETTINGS, "SetDeviceStreamQuality", &device_quality_request(&this.id, value))?;
+    }
+    Ok(())
+}
+
+/// `SetDeviceStreamQualityRequest{1: device_id, 2: quality}`; the quality numbers are the Settings ones
+/// (0 automatic, 1 low, 2 normal, 3 high, 4 very high, 5 lossless).
+pub fn device_quality_request(device_id: &str, quality: i32) -> Vec<u8> {
+    let mut out = Vec::new();
+    prost::encoding::string::encode(1, &device_id.to_string(), &mut out);
+    prost::encoding::int32::encode(2, &quality, &mut out);
+    out
 }
 
 #[cfg(test)]
@@ -99,6 +122,14 @@ mod tests {
         assert_eq!(wrapper(1), vec![0x08, 0x01]);
         assert_eq!(wrapper(12), vec![0x08, 0x0c]);
         assert_eq!(wrapper(300), vec![0x08, 0xac, 0x02]);
+    }
+
+    #[test]
+    fn device_quality_request_matches_spotifys_message() {
+        // {1: "ab", 2: 4}
+        assert_eq!(device_quality_request("ab", 4), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x04]);
+        // Automatic (0) is still sent: proto3 omits it, and the core reads absent as 0.
+        assert_eq!(device_quality_request("ab", 0), vec![0x0a, 0x02, b'a', b'b', 0x10, 0x00]);
     }
 
     #[test]
