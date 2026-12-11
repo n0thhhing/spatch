@@ -56,7 +56,7 @@ final class DevLog {
     }
 
     static String patches() {
-        return PATCHES.charAt(0) == '@' || PATCHES.isEmpty() ? "local" : PATCHES.substring(0, Math.min(7, PATCHES.length()));
+        return PATCHES.isEmpty() || PATCHES.charAt(0) == '@' ? "local" : PATCHES.substring(0, Math.min(7, PATCHES.length()));
     }
 
     static void start(Activity activity, SharedPreferences prefs) {
