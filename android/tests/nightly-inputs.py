@@ -38,10 +38,15 @@ with tempfile.TemporaryDirectory(prefix="spatch-nightly-test-") as temp:
         tree = subprocess.check_output(["git", "-C", str(repo), "ls-tree", "-r", "HEAD", "--",
                                         "crates", "android", "Cargo.toml", "Cargo.lock"])
         patch = subprocess.check_output(["git", "hash-object", "--stdin"], input=tree).decode().strip()
-        labels.write_text(f"spatch-bundle.zip\tnightly-{patch}\n")
+        labels.write_text(f"spatch-bundle.zip\tnightly-{patch}\nspatch-orbit-template.apk\tnightly-{patch}\n")
     check(True)
     published()
     check(False)
+    # A release that has the bundle but not the host template is rebuilt, so the template gets published.
+    bundle_only = labels.read_text().splitlines()[0] + "\n"
+    labels.write_text(bundle_only)
+    check(True)
+    published()
     (repo / "android/test").write_text("patch changed\n")
     git("add", "android")
     git("commit", "-qm", "patches only")
