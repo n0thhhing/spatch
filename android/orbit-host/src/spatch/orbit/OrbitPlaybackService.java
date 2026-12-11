@@ -5,11 +5,16 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -72,8 +77,24 @@ public final class OrbitPlaybackService extends Service {
     private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
 
     private NotificationManager notificationManager;
+    private AudioManager audioManager;
+    private AudioFocusRequest audioFocusRequest;
     private MediaSession mediaSession;
     private boolean inForeground;
+    private boolean hasAudioFocus;
+    private boolean focusRequested;
+    private boolean resumeOnFocusGain;
+    private boolean noisyReceiverRegistered;
+
+    private final AudioManager.OnAudioFocusChangeListener audioFocusListener = this::onAudioFocusChange;
+    private final BroadcastReceiver noisyReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent != null && AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                onBecomingNoisy();
+            }
+        }
+    };
 
     private long seenRevision = -1L;
     private String trackUri = "";
@@ -147,6 +168,8 @@ public final class OrbitPlaybackService extends Service {
         super.onCreate();
         activeService = this;
         notificationManager = getSystemService(NotificationManager.class);
+        audioManager = getSystemService(AudioManager.class);
+        initAudioFocus();
         ensureChannel();
         initMediaSession();
     }
@@ -213,6 +236,8 @@ public final class OrbitPlaybackService extends Service {
     public void onDestroy() {
         if (activeService == this) activeService = null;
         spatch.SpatchUi.setMediaListener(null);
+        unregisterNoisyReceiver();
+        abandonAudioFocus();
         if (mediaSession != null) {
             mediaSession.setActive(false);
             mediaSession.release();
@@ -281,7 +306,115 @@ public final class OrbitPlaybackService extends Service {
 
     private void dispatchCommand(int action, long value, String target) {
         if (!bridgeConnected) return;
+        if (action == CMD_RESUME || action == CMD_PLAY_URI) {
+            resumeOnFocusGain = false;
+            if (!requestAudioFocus()) return;
+        } else if (action == CMD_PAUSE) {
+            resumeOnFocusGain = false;
+            unregisterNoisyReceiver();
+            abandonAudioFocus();
+        }
         spatch.SpatchUi.sendPlayerCommand(action, value, target == null ? "" : target);
+    }
+
+    private void sendPauseCommand() {
+        if (!bridgeConnected) return;
+        spatch.SpatchUi.sendPlayerCommand(CMD_PAUSE, 0L, "");
+    }
+
+    private void initAudioFocus() {
+        if (audioManager == null) return;
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build();
+        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(audioFocusListener, mainHandler)
+                .build();
+    }
+
+    private boolean requestAudioFocus() {
+        if (audioManager == null || audioFocusRequest == null) return true;
+        if (hasAudioFocus) return true;
+        int result = audioManager.requestAudioFocus(audioFocusRequest);
+        if (result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+            hasAudioFocus = true;
+            focusRequested = true;
+            return true;
+        }
+        hasAudioFocus = false;
+        Log.w(TAG, "Audio focus request denied: " + result);
+        return false;
+    }
+
+    private void abandonAudioFocus() {
+        resumeOnFocusGain = false;
+        hasAudioFocus = false;
+        if (audioManager != null && audioFocusRequest != null && focusRequested) {
+            audioManager.abandonAudioFocusRequest(audioFocusRequest);
+            focusRequested = false;
+        }
+    }
+
+    private void onAudioFocusChange(int focusChange) {
+        switch (focusChange) {
+            case AudioManager.AUDIOFOCUS_GAIN:
+                hasAudioFocus = true;
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false;
+                    if (bridgeConnected) {
+                        spatch.SpatchUi.sendPlayerCommand(CMD_RESUME, 0L, "");
+                    }
+                }
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS:
+                abandonAudioFocus();
+                unregisterNoisyReceiver();
+                if (playing) {
+                    sendPauseCommand();
+                }
+                break;
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                // Pause instead of ducking because Orbit renders directly through Oboe without an app-level gain control.
+                hasAudioFocus = false;
+                unregisterNoisyReceiver();
+                if (playing) {
+                    resumeOnFocusGain = true;
+                    sendPauseCommand();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return;
+        IntentFilter filter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        registerReceiver(noisyReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        noisyReceiverRegistered = true;
+    }
+
+    private void unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return;
+        noisyReceiverRegistered = false;
+        try {
+            unregisterReceiver(noisyReceiver);
+        } catch (IllegalArgumentException ignored) {
+        }
+    }
+
+    private void onBecomingNoisy() {
+        Log.i(TAG, "Audio becoming noisy; pausing playback");
+        unregisterNoisyReceiver();
+        abandonAudioFocus();
+        if (playing) {
+            sendPauseCommand();
+        }
     }
 
     private void runBoot(String deviceId, String playUri, boolean wantUi) {
@@ -400,6 +533,8 @@ public final class OrbitPlaybackService extends Service {
     }
 
     private void resetMediaState() {
+        unregisterNoisyReceiver();
+        abandonAudioFocus();
         seenRevision = -1L;
         trackUri = "";
         title = "";
@@ -454,6 +589,7 @@ public final class OrbitPlaybackService extends Service {
         String[] state = spatch.SpatchUi.playerState(seenRevision);
         if (state == null || state.length < 18) return;
 
+        boolean wasPlaying = playing;
         seenRevision = parseLong(state[0], seenRevision);
         trackUri = safe(state[1]);
         title = safe(state[2]);
@@ -466,6 +602,20 @@ public final class OrbitPlaybackService extends Service {
         buffering = "true".equals(state[15]);
         canNext = !"false".equals(state[16]);
         canPrevious = !"false".equals(state[17]);
+
+        if (playing && !wasPlaying) {
+            resumeOnFocusGain = false;
+            if (requestAudioFocus()) {
+                registerNoisyReceiver();
+            } else {
+                sendPauseCommand();
+            }
+        } else if (!playing && wasPlaying) {
+            unregisterNoisyReceiver();
+            if (!resumeOnFocusGain) {
+                abandonAudioFocus();
+            }
+        }
 
         if (!nextImageUrl.equals(imageUrl)) {
             imageUrl = nextImageUrl;
