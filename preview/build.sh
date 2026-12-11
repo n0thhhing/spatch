@@ -18,6 +18,11 @@ fi
 if [[ -z ${ANDROID_NDK_HOME:-} && -d /opt/homebrew/share/android-ndk ]]; then
     export ANDROID_NDK_HOME=/opt/homebrew/share/android-ndk
 fi
+# cmake (whisper-rs) can't find the NDK through Homebrew's symlink, so every NDK variable carries its real path.
+if [[ -n ${ANDROID_NDK_HOME:-} ]]; then
+    ANDROID_NDK_HOME=$(cd "$ANDROID_NDK_HOME" && pwd -P)
+    export ANDROID_NDK_HOME ANDROID_NDK_ROOT=$ANDROID_NDK_HOME ANDROID_NDK=$ANDROID_NDK_HOME
+fi
 
 # Use a separate target so the demo library can never replace the patcher's release library.
 work=$(mktemp -d)
