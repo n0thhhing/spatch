@@ -61,8 +61,9 @@ javac --release 11 -nowarn -cp "$android:$libs" -d "$work/classes" "${sources[@]
 rm -r "$work/classes/com/spotify/playlist4" "$work/classes/com/spotify/searchview" "$work/classes/com/spotify/lyrics"
 (cd "$work/classes" && jar cf "$work/host.jar" .)
 "$bt/d8" --release --min-api 29 --lib "$android" --output "$work" "$work/host.jar" "$here"/libs/*.jar
+"$bt/aapt2" compile --dir "$repo/android/widget/res" -o "$work/widget-res.zip"
 "$bt/aapt2" link -I "$android" --manifest "$here/AndroidManifest.xml" --min-sdk-version 29 \
-    --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$work/app.apk"
+    --target-sdk-version 35 --version-code 1 --version-name 0.1 -o "$work/app.apk" "$work/widget-res.zip"
 (cd "$work" && zip -q -0 app.apk classes.dex "$lib" "$app_lib")
 "$bt/zipalign" -P 16 -f 4 "$work/app.apk" "$work/aligned.apk"
 
@@ -77,7 +78,8 @@ fi
 "$bt/apksigner" verify "$work/orbit-host.apk"
 "$bt/zipalign" -c -P 16 4 "$work/orbit-host.apk"
 diff -u <(printf '%s\n' AndroidManifest.xml "$app_lib" classes.dex "$lib" resources.arsc) \
-    <(unzip -Z1 "$work/orbit-host.apk" | LC_ALL=C sort)
+    <(unzip -Z1 "$work/orbit-host.apk" | grep -v '^res/' | LC_ALL=C sort)
+unzip -Z1 "$work/orbit-host.apk" | grep -q '^res/xml/spatch_widget_info\.xml$'
 cmp "$work/$lib" <(unzip -p "$work/orbit-host.apk" "$lib")
 
 out="$repo/dist/orbit-host.apk"

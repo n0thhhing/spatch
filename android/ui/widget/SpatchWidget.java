@@ -712,14 +712,29 @@ public class SpatchWidget extends AppWidgetProvider {
         }
     }
 
+    private static boolean wakeOrbitService(Context context) {
+        Intent service = new Intent("spatch.orbit.action.BOOT").setClassName(context, "spatch.orbit.OrbitPlaybackService");
+        if (context.getPackageManager().resolveService(service, 0) == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(service);
+            else context.startService(service);
+            return true;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
     private static void wakeAndCommand(Context context, int cmd, long val, String target, String ctxUri, long seekAfter) {
         loadPersisted(context);
-        // Ask Spotify's own MediaButtonReceiver to spin up playback in the background without opening an activity.
-        if (cmd <= NEXT_ACTION) OfficialPlayback.sendMediaButton(context, context.getPackageName(), cmd);
-        else OfficialPlayback.sendMediaButton(context, context.getPackageName(), RESUME_ACTION);
+        boolean orbit = wakeOrbitService(context);
+        if (!orbit) {
+            // Ask Spotify's own MediaButtonReceiver to spin up playback in the background without opening an activity.
+            if (cmd <= NEXT_ACTION) OfficialPlayback.sendMediaButton(context, context.getPackageName(), cmd);
+            else OfficialPlayback.sendMediaButton(context, context.getPackageName(), RESUME_ACTION);
+        }
         if (loadCore(context)) ready = true;
         if (!ready) return;
-        long deadline = SystemClock.uptimeMillis() + 6000;
+        long deadline = SystemClock.uptimeMillis() + (orbit ? 8000 : 6000);
         while (SystemClock.uptimeMillis() < deadline) {
             if (CoreBridge.hasTransport() && SpatchUi.connectNative()) break;
             try { Thread.sleep(150); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }

@@ -212,7 +212,9 @@ final class ProfileScreen {
             if (clipboard != null) clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spotify profile", link));
             ui.toast("Profile link copied");
         });
-        ui.settingsScreen.settingsAction(identity, "Switch account", "Your saved accounts, or add another", this::openSwitcher);
+        if (!CoreBridge.isHeadlessHost()) {
+            ui.settingsScreen.settingsAction(identity, "Switch account", "Your saved accounts, or add another", this::openSwitcher);
+        }
         // Troubleshooting (connection details, refreshing, the test sign-in, Spotify's own screens) lives in
         // Settings → Developer; this page is about you and your music.
         LinearLayout music = ui.settingsScreen.card(page, "Your music");

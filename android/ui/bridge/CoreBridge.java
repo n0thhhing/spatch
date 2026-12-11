@@ -19,6 +19,7 @@ public final class CoreBridge implements Transport {
     private static final Subscriptions STREAMS = new Subscriptions();
     /** The first native transport seen: serves services Spotify hasn't called yet. */
     private static volatile Transport fallback;
+    private static volatile boolean headlessHost;
     /** A service every signed-in session uses, so its transport is known to reach the account. */
     private static final String ACCOUNT_SERVICE = "spotify.your_library_esperanto.proto.YourLibraryService";
     /** Every distinct native transport seen, newest last: after a sign-in Spotify hasn't used some services yet, so the right one isn't known. */
@@ -41,8 +42,14 @@ public final class CoreBridge implements Transport {
 
     /** The headless host has no ClientBase hook: it hands over its one transport, which reaches every core service. */
     public static void install(Transport transport) {
+        headlessHost = true;
         fallback = transport;
         if (!ALL.contains(transport)) ALL.add(transport);
+    }
+
+    /** True when running inside the standalone headless host rather than patched official Spotify. */
+    public static boolean isHeadlessHost() {
+        return headlessHost;
     }
 
     /** Detaches the headless host's transport and cancels all Rust/Java streams before tearing down Orbit. */

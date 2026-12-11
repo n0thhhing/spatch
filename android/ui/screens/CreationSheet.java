@@ -30,6 +30,11 @@ final class CreationSheet {
 
     void openCreateMenu() {
         pendingPlaylistSong = null;
+        if (CoreBridge.isHeadlessHost()) {
+            // Collaborative/Mixed/Blend/Prompted/Jam routes launch Spotify-only Activities unavailable in the headless host.
+            openCreatePlaylist(false);
+            return;
+        }
         createComposerOpen = false;
         createComposerFromMenu = false;
         ensureCreateOverlay();

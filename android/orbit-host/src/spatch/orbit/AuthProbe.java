@@ -64,6 +64,7 @@ final class AuthProbe {
         private final com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles;
         @SuppressWarnings("unused") private final com.spotify.offline.NativeOfflinePluginRegistry plugins;
         private final com.spotify.offline.NativeForegroundProvider foreground;
+        private final io.reactivex.rxjava3.subjects.BehaviorSubject<Boolean> foregroundSubject;
         @SuppressWarnings("unused") private final com.spotify.native_crypto.NativeCryptoProvider crypto;
         private final com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope;
         private volatile boolean shutDown;
@@ -99,6 +100,7 @@ final class AuthProbe {
                 com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles,
                 com.spotify.offline.NativeOfflinePluginRegistry plugins,
                 com.spotify.offline.NativeForegroundProvider foreground,
+                io.reactivex.rxjava3.subjects.BehaviorSubject<Boolean> foregroundSubject,
                 com.spotify.native_crypto.NativeCryptoProvider crypto,
                 com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope) {
             this.deviceId = deviceId;
@@ -131,8 +133,13 @@ final class AuthProbe {
             this.localFiles = localFiles;
             this.plugins = plugins;
             this.foreground = foreground;
+            this.foregroundSubject = foregroundSubject;
             this.crypto = crypto;
             this.fullScope = fullScope;
+        }
+
+        void setForeground(boolean active) {
+            if (!shutDown) foregroundSubject.onNext(active);
         }
 
         // Tears down Orbit scopes in Spotify's reverse Nucleus dependency order; must run off the core timer thread.
@@ -147,6 +154,7 @@ final class AuthProbe {
             // Phase 0: quiesce Java/Rust callers before tearing down native scopes.
             safeRun("CoreBridge.uninstall", spatch.CoreBridge::uninstall);
             safeRun("RouterTransport.close", transport::close);
+            safeRun("foregroundSubject.onComplete", foregroundSubject::onComplete);
             safeRun("NativeForegroundProvider.stop", foreground::stop);
 
             // Phase 1: inner authenticated full scope.
@@ -280,7 +288,8 @@ final class AuthProbe {
             return new BootResult(liveCore, liveCore.summary);
         }
         NativeClassLoader.setClassLoader(AuthProbe.class.getClassLoader());
-        File cache = directory(context.getCacheDir(), "orbit-auth");
+        // Store Orbit's cache under no-backup app files so Android does not evict offline downloads under storage pressure.
+        File cache = directory(context.getNoBackupFilesDir(), "orbit-auth-cache");
         File settings = directory(context.getNoBackupFilesDir(), "orbit-auth");
 
         NativeTimerManagerThreadImpl thread = NativeTimerManagerThreadImpl.create("Orbit Auth");
@@ -454,7 +463,9 @@ final class AuthProbe {
             com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles =
                     com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop();
             com.spotify.offline.NativeOfflinePluginRegistry plugins = new com.spotify.offline.NativeOfflinePluginRegistry(java.util.Collections.emptyList());
-            com.spotify.offline.NativeForegroundProvider foreground = new com.spotify.offline.NativeForegroundProvider(io.reactivex.rxjava3.core.Observable.just(true));
+            io.reactivex.rxjava3.subjects.BehaviorSubject<Boolean> foregroundSubject =
+                    io.reactivex.rxjava3.subjects.BehaviorSubject.createDefault(true);
+            com.spotify.offline.NativeForegroundProvider foreground = new com.spotify.offline.NativeForegroundProvider(foregroundSubject);
             // DeviceLocationResponse{status: PERMISSION_UNAVAILABLE}; the host never shares location.
             com.spotify.esperanto.esperanto.Transport location = new SingleOnlyTransport(new byte[]{0x08, 0x02});
             HostWebSocket dealerWs1 = new HostWebSocket(thread);
@@ -478,7 +489,7 @@ final class AuthProbe {
             liveCore = new LiveCore(deviceId, canonical, routerTransport, summary,
                     thread, router, prefs, files, mgr, nativeSettings, network, creds, ctp, cpp, traffic, scope,
                     login5Setup, oauth, session, pubsubWs, dealerWs1, dealerWs2, pubsub, authScope, coreScope,
-                    remoteConfig, userDirectory, localFiles, plugins, foreground, crypto, fullScope);
+                    remoteConfig, userDirectory, localFiles, plugins, foreground, foregroundSubject, crypto, fullScope);
             return new BootResult(liveCore, summary);
 
         } finally {

@@ -35,8 +35,10 @@ final class LibraryScreen {
             ui.loadLibrary();
             ui.showPageKeepingPlace();
         }));
-        actions.addView(ui.space(ui.dp(10), 1));
-        actions.addView(ui.pill("Open Spotify", ui::openNativeSpotify));
+        if (!CoreBridge.isHeadlessHost()) {
+            actions.addView(ui.space(ui.dp(10), 1));
+            actions.addView(ui.pill("Open Spotify", ui::openNativeSpotify));
+        }
         page.addView(actions, ui.lp(-2, -2));
     }
 

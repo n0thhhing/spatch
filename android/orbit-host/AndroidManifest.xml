@@ -16,5 +16,33 @@
         </activity>
         <service android:name=".OrbitPlaybackService" android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <receiver android:name="spatch.SpatchWidget" android:label="Spatch" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="spatch.action.PLAY" />
+                <action android:name="spatch.action.PAUSE" />
+                <action android:name="spatch.action.TOGGLE" />
+                <action android:name="spatch.action.NEXT" />
+                <action android:name="spatch.action.PREVIOUS" />
+                <action android:name="spatch.action.SEEK" />
+                <action android:name="spatch.action.PLAY_URI" />
+                <action android:name="spatch.action.SHUFFLE" />
+                <action android:name="spatch.action.REPEAT" />
+                <action android:name="spatch.action.QUEUE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spatch_widget_info" />
+        </receiver>
+        <receiver android:name="spatch.SpatchWidgetSmall" android:label="Spatch (4×1)" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/spatch_widget_small_info" />
+        </receiver>
+        <service android:name="spatch.PlaybackTile" android:label="Spatch"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

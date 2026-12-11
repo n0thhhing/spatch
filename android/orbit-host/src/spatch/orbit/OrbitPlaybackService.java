@@ -29,6 +29,8 @@ import java.util.concurrent.Executors;
 public final class OrbitPlaybackService extends Service {
     private static final String TAG = "SpatchOrbit";
     private static final String CHANNEL_ID = "orbit_playback";
+    private static final String PREFS_HOST = "orbit_host";
+    private static final String KEY_DEVICE_ID = "device_id";
     private static final int NOTIFICATION_ID = 1001;
 
     static final String ACTION_BOOT = "spatch.orbit.action.BOOT";
@@ -100,7 +102,14 @@ public final class OrbitPlaybackService extends Service {
         if (listener != null) LISTENERS.remove(listener);
     }
 
+    static String savedDeviceId(Context context) {
+        return context.getSharedPreferences(PREFS_HOST, MODE_PRIVATE).getString(KEY_DEVICE_ID, null);
+    }
+
     static void startBoot(Context context, String deviceId, String playUri, boolean ui) {
+        if (deviceId != null && !deviceId.isEmpty()) {
+            context.getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putString(KEY_DEVICE_ID, deviceId).apply();
+        }
         Intent intent = new Intent(context, OrbitPlaybackService.class);
         intent.setAction(ACTION_BOOT);
         if (deviceId != null) intent.putExtra(EXTRA_DEVICE_ID, deviceId);
@@ -259,10 +268,12 @@ public final class OrbitPlaybackService extends Service {
             if (core == null) {
                 System.loadLibrary("orbit-jni-spotify");
                 Log.i(TAG, "Orbit JNI loaded in service");
-                if (deviceId == null || deviceId.isEmpty()) {
+                String effectiveDeviceId = (deviceId != null && !deviceId.isEmpty()) ? deviceId : savedDeviceId(this);
+                if (effectiveDeviceId == null || effectiveDeviceId.isEmpty()) {
                     throw new IllegalStateException("deviceId is required for cold boot");
                 }
-                AuthProbe.BootResult bootResult = AuthProbe.boot(getApplicationContext(), deviceId);
+                getSharedPreferences(PREFS_HOST, MODE_PRIVATE).edit().putString(KEY_DEVICE_ID, effectiveDeviceId).apply();
+                AuthProbe.BootResult bootResult = AuthProbe.boot(getApplicationContext(), effectiveDeviceId);
                 core = bootResult.core;
                 result = bootResult.message;
                 if (core == null) {

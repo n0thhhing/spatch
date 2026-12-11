@@ -265,11 +265,13 @@ final class SettingsScreen {
                 });
             });
             ui.controls.settingsAction(developer, "Refresh profile", ui.profileScreen.refreshNote(), ui.profileScreen::refreshNow);
-            ui.controls.settingsAction(developer, "Sign in here (test)", "Spotify’s own sign-in screen, opened the way Spotify opens it", () -> {
-                String error = CoreBridge.openSpotifyLogin(ui.activity);
-                if (error != null && !error.isEmpty()) ui.toast(error, true);
-            });
-            ui.controls.settingsAction(developer, "Open native Spotify", "Briefly show Spotify’s own app to sign in or manage your account", ui::openNativeSpotify);
+            if (!CoreBridge.isHeadlessHost()) {
+                ui.controls.settingsAction(developer, "Sign in here (test)", "Spotify’s own sign-in screen, opened the way Spotify opens it", () -> {
+                    String error = CoreBridge.openSpotifyLogin(ui.activity);
+                    if (error != null && !error.isEmpty()) ui.toast(error, true);
+                });
+                ui.controls.settingsAction(developer, "Open native Spotify", "Briefly show Spotify’s own app to sign in or manage your account", ui::openNativeSpotify);
+            }
             ui.controls.settingsAction(developer, "Refresh library", "Reload your saved music from Spotify", () -> {
                 ui.submit(SpatchUi.DATA, () -> {
                     SpatchUi.nativeRefreshLibrary();

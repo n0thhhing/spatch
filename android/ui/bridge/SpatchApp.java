@@ -57,6 +57,7 @@ public final class SpatchApp {
             System.load(lib.getAbsolutePath());
             CoreBridge.nativeInit();
             loaded = true;
+            SpatchWidget.uiStarted(context);
         } catch (Throwable e) {
             loadError = String.valueOf(e);
             android.util.Log.e("SpatchLoader", "load failed", e);

@@ -114,6 +114,15 @@ public final class OrbitActivity extends Activity {
             return;
         }
 
+        boolean forceProbe = intent != null && intent.getBooleanExtra("probe", false);
+        String savedDeviceId = OrbitPlaybackService.savedDeviceId(this);
+        java.io.File credFile = new java.io.File(getExternalFilesDir(null), "creds.txt");
+        if (!forceProbe && savedDeviceId != null && !savedDeviceId.isEmpty() && credFile.isFile()) {
+            status.setText("Starting Orbit…");
+            OrbitPlaybackService.startBoot(this, savedDeviceId, playUri, true);
+            return;
+        }
+
         status.setText("Starting Orbit…");
         new Thread(this::runOfflineProbe, "Orbit bootstrap").start();
     }
