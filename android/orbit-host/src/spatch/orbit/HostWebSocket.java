@@ -21,8 +21,16 @@ final class HostWebSocket implements Transport {
 
     private final NativeTimerManagerThreadImpl thread;
     private volatile WebSocketClient.Holder current;
+    private volatile boolean closed;
 
     HostWebSocket(NativeTimerManagerThreadImpl thread) { this.thread = thread; }
+
+    void close() {
+        closed = true;
+        WebSocketClient.Holder holder = current;
+        current = null;
+        if (holder != null) cancel(holder);
+    }
 
     @Override public Observable<byte[]> callStream(String service, String method, byte[] payload) {
         if (!"connect".equals(method)) return Observable.never();
@@ -49,6 +57,10 @@ final class HostWebSocket implements Transport {
 
     /** WebSocketConnectRequest{1: url, 2: access token, 3: disable SSL verification (never honoured here)}. */
     private void connect(ObservableEmitter<byte[]> emitter, byte[] request) {
+        if (closed) {
+            emitter.onComplete();
+            return;
+        }
         String url = "";
         String token = "";
         ProtoFields fields = new ProtoFields(request);
@@ -106,8 +118,9 @@ final class HostWebSocket implements Transport {
 
     /** Events reach the core on its own thread, as Spotify's observeOn(core scheduler) delivers them. */
     private void emit(ObservableEmitter<byte[]> emitter, byte[] event) {
+        if (closed) return;
         thread.post(() -> {
-            if (!emitter.isDisposed()) emitter.onNext(event);
+            if (!closed && !emitter.isDisposed()) emitter.onNext(event);
         });
     }
 

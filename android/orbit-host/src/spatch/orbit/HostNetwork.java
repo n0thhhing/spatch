@@ -10,17 +10,31 @@ import com.spotify.connectivity.connectivitysdkpolicyimpl.NativeConnectivityMana
 
 // Spotify's Java side reports the active network to the core (p/i241.java); without it the core sees an unknown
 // connection and streams at its cautious default bitrate whatever the quality setting says.
-final class HostNetwork extends ConnectivityManager.NetworkCallback {
+final class HostNetwork extends ConnectivityManager.NetworkCallback implements AutoCloseable {
+    private final ConnectivityManager connectivity;
     private final NativeTimerManagerThreadImpl thread;
     private final NativeConnectivityManager manager;
+    private volatile boolean closed;
 
-    private HostNetwork(NativeTimerManagerThreadImpl thread, NativeConnectivityManager manager) {
+    private HostNetwork(ConnectivityManager connectivity, NativeTimerManagerThreadImpl thread,
+            NativeConnectivityManager manager) {
+        this.connectivity = connectivity;
         this.thread = thread;
         this.manager = manager;
     }
 
-    static void watch(Context context, NativeTimerManagerThreadImpl thread, NativeConnectivityManager manager) {
-        context.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(new HostNetwork(thread, manager));
+    static HostNetwork watch(Context context, NativeTimerManagerThreadImpl thread, NativeConnectivityManager manager) {
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        HostNetwork network = new HostNetwork(connectivity, thread, manager);
+        if (connectivity != null) connectivity.registerDefaultNetworkCallback(network);
+        return network;
+    }
+
+    @Override public void close() {
+        closed = true;
+        if (connectivity != null) {
+            try { connectivity.unregisterNetworkCallback(this); } catch (IllegalArgumentException ignored) {}
+        }
     }
 
     @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
@@ -32,7 +46,10 @@ final class HostNetwork extends ConnectivityManager.NetworkCallback {
     }
 
     private void report(ConnectionType type, boolean roaming) {
-        thread.post(() -> manager.setConnectionType(type, roaming));
+        if (closed) return;
+        thread.post(() -> {
+            if (!closed) manager.setConnectionType(type, roaming);
+        });
     }
 
     // shortcut: every cellular network is reported as 4G; the exact generation needs READ_PHONE_STATE. Upgrade if

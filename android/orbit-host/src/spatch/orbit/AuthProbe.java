@@ -29,20 +29,223 @@ import java.util.concurrent.FutureTask;
 // and Spotify's own native connectivity defaults. Does NOT yet wire the HTTP factory, setMobileDeviceInfo,
 // oauth/login5, or the session — it reports whether the scope object is created, or the native wall it hits.
 final class AuthProbe {
+    private static final String TAG = "SpatchOrbit";
+    private static final long FULL_SCOPE_SHUTDOWN_TIMEOUT_MS = 4000L;
+
     static final class LiveCore {
         final String deviceId;
         final String canonicalUsername;
         final RouterTransport transport;
         final String summary;
-        // Retain strong references to every native-backed core object for the lifetime of the service.
-        @SuppressWarnings("unused") private final Object[] retained;
 
-        LiveCore(String deviceId, String canonicalUsername, RouterTransport transport, String summary, Object... retained) {
+        private final NativeTimerManagerThreadImpl thread;
+        private final NativeRouter router;
+        private final NativePrefs prefs;
+        private final NativeFileIO files;
+        private final NativeConnectivityManager mgr;
+        private final com.spotify.settings.settingsimpl.NativeSettings nativeSettings;
+        private final HostNetwork network;
+        private final NativeCredentialsStorage creds;
+        private final NativeConnectionTypeProvider ctp;
+        private final NativeConnectivityPolicyProvider cpp;
+        private final NativeTrafficSetupImpl traffic;
+        private final NativeApplicationScope scope;
+        private final com.spotify.authentication.login5setupimpl.NativeLogin5SetupImpl login5Setup;
+        private final com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl oauth;
+        private final com.spotify.connectivity.auth.NativeSession session;
+        private final HostWebSocket pubsubWs;
+        private final HostWebSocket dealerWs1;
+        private final HostWebSocket dealerWs2;
+        private final com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub;
+        private final com.spotify.connectivity.NativeAuthenticatedScope authScope;
+        private final com.spotify.core.coreimpl.NativeApplicationScopeImpl coreScope;
+        private final com.spotify.remoteconfig.NativeRemoteConfigImpl remoteConfig;
+        private final com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl userDirectory;
+        private final com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles;
+        @SuppressWarnings("unused") private final com.spotify.offline.NativeOfflinePluginRegistry plugins;
+        private final com.spotify.offline.NativeForegroundProvider foreground;
+        @SuppressWarnings("unused") private final com.spotify.native_crypto.NativeCryptoProvider crypto;
+        private final com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope;
+        private volatile boolean shutDown;
+
+        LiveCore(
+                String deviceId,
+                String canonicalUsername,
+                RouterTransport transport,
+                String summary,
+                NativeTimerManagerThreadImpl thread,
+                NativeRouter router,
+                NativePrefs prefs,
+                NativeFileIO files,
+                NativeConnectivityManager mgr,
+                com.spotify.settings.settingsimpl.NativeSettings nativeSettings,
+                HostNetwork network,
+                NativeCredentialsStorage creds,
+                NativeConnectionTypeProvider ctp,
+                NativeConnectivityPolicyProvider cpp,
+                NativeTrafficSetupImpl traffic,
+                NativeApplicationScope scope,
+                com.spotify.authentication.login5setupimpl.NativeLogin5SetupImpl login5Setup,
+                com.spotify.authentication.oauthsetupimpl.NativeOAuthSetupImpl oauth,
+                com.spotify.connectivity.auth.NativeSession session,
+                HostWebSocket pubsubWs,
+                HostWebSocket dealerWs1,
+                HostWebSocket dealerWs2,
+                com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub,
+                com.spotify.connectivity.NativeAuthenticatedScope authScope,
+                com.spotify.core.coreimpl.NativeApplicationScopeImpl coreScope,
+                com.spotify.remoteconfig.NativeRemoteConfigImpl remoteConfig,
+                com.spotify.appstorage.userdirectoryimpl.NativeUserDirectoryManagerImpl userDirectory,
+                com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles,
+                com.spotify.offline.NativeOfflinePluginRegistry plugins,
+                com.spotify.offline.NativeForegroundProvider foreground,
+                com.spotify.native_crypto.NativeCryptoProvider crypto,
+                com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope) {
             this.deviceId = deviceId;
             this.canonicalUsername = canonicalUsername;
             this.transport = transport;
             this.summary = summary;
-            this.retained = retained;
+            this.thread = thread;
+            this.router = router;
+            this.prefs = prefs;
+            this.files = files;
+            this.mgr = mgr;
+            this.nativeSettings = nativeSettings;
+            this.network = network;
+            this.creds = creds;
+            this.ctp = ctp;
+            this.cpp = cpp;
+            this.traffic = traffic;
+            this.scope = scope;
+            this.login5Setup = login5Setup;
+            this.oauth = oauth;
+            this.session = session;
+            this.pubsubWs = pubsubWs;
+            this.dealerWs1 = dealerWs1;
+            this.dealerWs2 = dealerWs2;
+            this.pubsub = pubsub;
+            this.authScope = authScope;
+            this.coreScope = coreScope;
+            this.remoteConfig = remoteConfig;
+            this.userDirectory = userDirectory;
+            this.localFiles = localFiles;
+            this.plugins = plugins;
+            this.foreground = foreground;
+            this.crypto = crypto;
+            this.fullScope = fullScope;
+        }
+
+        // Tears down Orbit scopes in Spotify's reverse Nucleus dependency order; must run off the core timer thread.
+        synchronized void shutdown() {
+            if (shutDown) return;
+            shutDown = true;
+            if (thread.isCurrentThread()) {
+                throw new IllegalStateException("LiveCore.shutdown() must run off the core timer thread");
+            }
+            android.util.Log.i(TAG, "Orbit core teardown starting");
+
+            // Phase 0: quiesce Java/Rust callers before tearing down native scopes.
+            safeRun("CoreBridge.uninstall", spatch.CoreBridge::uninstall);
+            safeRun("RouterTransport.close", transport::close);
+            safeRun("NativeForegroundProvider.stop", foreground::stop);
+
+            // Phase 1: inner authenticated full scope.
+            boolean coreAlive = runOnCoreBounded("fullScope teardown", FULL_SCOPE_SHUTDOWN_TIMEOUT_MS, () -> {
+                nativeSettings.exitAuthenticatedScope();
+                fullScope.prepareForShutdown();
+                fullScope.flushCaches();
+                fullScope.destroy();
+            });
+            if (!coreAlive) {
+                android.util.Log.w(TAG, "fullScope teardown timed out; killing core thread");
+                safeRun("thread.kill", () -> thread.kill(6));
+                return;
+            }
+            safeOnCore("localFiles/remoteConfig destroy", () -> {
+                localFiles.destroy();
+                remoteConfig.destroy();
+            });
+            safeOnCore("authScope.destroy", authScope::destroy);
+            safeRun("HostWebSocket.close", () -> {
+                pubsubWs.close();
+                dealerWs1.close();
+                dealerWs2.close();
+            });
+            safeOnCore("pubsub.destroy", pubsub::destroy);
+            safeOnCore("userDirectory.destroy", userDirectory::destroy);
+
+            // blockingLogout posts to the core thread and waits, so it must run off the core thread.
+            safeRun("session.blockingLogout", session::blockingLogout);
+            safeOnCore("session shutdown", () -> {
+                session.prepareForShutdown();
+                session.destroy();
+            });
+
+            // Phase 2: middle OAuth scope.
+            safeOnCore("oauth.destroy", oauth::destroy);
+
+            // Phase 3: outer background scope.
+            safeOnCore("nativeSettings.destroy", nativeSettings::destroy);
+            safeOnCore("coreScope shutdown", () -> {
+                coreScope.prepareForShutdown();
+                coreScope.destroy();
+            });
+            safeRun("HostNetwork.close", network::close);
+            safeOnCore("connectivity shutdown", () -> {
+                scope.prepareForShutdown();
+                login5Setup.destroy();
+                scope.destroy();
+                cpp.destroy();
+                ctp.destroy();
+                creds.destroy();
+                mgr.destroy();
+            });
+            safeOnCore("files.destroy", files::destroy);
+            safeOnCore("router shutdown", () -> {
+                router.deinitializeScheduling();
+                router.destroy();
+            });
+            safeOnCore("traffic.destroy", traffic::destroy);
+            safeOnCore("prefs.destroy", prefs::destroy);
+
+            // Phase 4: stop and destroy the core timer thread off the core thread to avoid self-join deadlock.
+            safeRun("thread.stop", thread::stop);
+            safeRun("thread.destroy", thread::destroy);
+            android.util.Log.i(TAG, "Orbit core teardown complete");
+        }
+
+        private boolean runOnCoreBounded(String label, long timeoutMs, Runnable action) {
+            FutureTask<Void> task = new FutureTask<>(() -> {
+                action.run();
+                return null;
+            });
+            thread.post(task);
+            try {
+                task.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                return true;
+            } catch (java.util.concurrent.TimeoutException timeout) {
+                android.util.Log.w(TAG, "teardown step timed out: " + label);
+                return false;
+            } catch (Throwable error) {
+                android.util.Log.w(TAG, "teardown step failed: " + label, error);
+                return true;
+            }
+        }
+
+        private void safeOnCore(String label, Runnable action) {
+            try {
+                runOnCore(thread, action);
+            } catch (Throwable error) {
+                android.util.Log.w(TAG, "teardown step failed: " + label, error);
+            }
+        }
+
+        private static void safeRun(String label, Runnable action) {
+            try {
+                action.run();
+            } catch (Throwable error) {
+                android.util.Log.w(TAG, "teardown step failed: " + label, error);
+            }
         }
     }
 
@@ -64,6 +267,14 @@ final class AuthProbe {
         return liveCore;
     }
 
+    static synchronized void shutdown() {
+        LiveCore core = liveCore;
+        liveCore = null;
+        if (core != null) {
+            core.shutdown();
+        }
+    }
+
     static synchronized BootResult boot(Context context, String deviceId) throws Exception {
         if (liveCore != null) {
             return new BootResult(liveCore, liveCore.summary);
@@ -74,6 +285,7 @@ final class AuthProbe {
 
         NativeTimerManagerThreadImpl thread = NativeTimerManagerThreadImpl.create("Orbit Auth");
         boolean keepCoreAlive = false;
+        HostNetwork network = null;
         thread.start();
         try {
             NativeRouter router = onCore(thread, NativeRouter::create);
@@ -129,7 +341,7 @@ final class AuthProbe {
                 // Spotify only posts a notification when the private-session timer ends; the host has none to show.
                 public void onIncognitoModeDisabledByTimer() {}
             }));
-            HostNetwork.watch(context, thread, mgr);
+            network = HostNetwork.watch(context, thread, mgr);
             NativeCredentialsStorage creds = PrefsCredentialsStorage.create(prefs, deviceId);
             NativeConnectionTypeProvider ctp = DefaultConnectionTypeProvider.create(mgr);
             NativeConnectivityPolicyProvider cpp = DefaultConnectivityPolicyProvider.create(mgr);
@@ -185,9 +397,10 @@ final class AuthProbe {
             String canonical = onCore(thread, session::getCanonicalUsername);
 
             // Stage D (p/y74.java cases 10/11): pubsub over a websocket transport, then the authenticated scope.
-            android.util.Log.i("SpatchOrbit", "session ok (" + canonical + "); creating pubsub");
+            android.util.Log.i(TAG, "session ok (" + canonical + "); creating pubsub");
+            HostWebSocket pubsubWs = new HostWebSocket(thread);
             com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl pubsub =
-                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(new HostWebSocket(thread), thread, oauth, scope);
+                    com.spotify.connectivity.pubsubsetupv2impl.NativePubSubSetupV2Impl.create(pubsubWs, thread, oauth, scope);
             com.spotify.connectivity.AuthenticatedScopeConfiguration authConfig = new com.spotify.connectivity.AuthenticatedScopeConfiguration();
             authConfig.setCachePath(cache.getPath());
             authConfig.setClientId(config.getClientId());
@@ -199,13 +412,13 @@ final class AuthProbe {
             authConfig.setWebgateUserAgentParameterAppVersion("9.2.0.2053");
             authConfig.setWebgateUserAgentParameterOsVersion(String.valueOf(Build.VERSION.SDK_INT));
             authConfig.setWebgateUserAgentParameterExtraInformation(Build.MODEL);
-            android.util.Log.i("SpatchOrbit", "pubsub " + (pubsub != null) + "; creating authenticated scope");
+            android.util.Log.i(TAG, "pubsub " + (pubsub != null) + "; creating authenticated scope");
             com.spotify.connectivity.NativeAuthenticatedScope authScope = onCore(thread, () -> com.spotify.connectivity.NativeAuthenticatedScope.create(
                     thread, router, scope, session, pubsub, analytics, authConfig, files));
             if (authScope == null) return new BootResult(null, "session created (" + canonical + "), authenticated scope NULL");
 
             // Stage E (p/kan.java b()): the full authenticated scope, the one that hosts the player.
-            android.util.Log.i("SpatchOrbit", "authenticated scope ok; creating full scope");
+            android.util.Log.i(TAG, "authenticated scope ok; creating full scope");
             com.spotify.core.coreimpl.NativeApplicationScopeImpl coreScope = onCore(thread, () ->
                     com.spotify.core.coreimpl.NativeApplicationScopeImpl.create(thread, router, prefs,
                             new com.spotify.core.coreimpl.ApplicationScopeConfiguration(cache.getPath(), settings.getPath()),
@@ -238,15 +451,19 @@ final class AuthProbe {
             fullConfig.setVersionNumber(920002053);
             fullConfig.setVolumeSteps(32);
 
+            com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate localFiles =
+                    com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop();
             com.spotify.offline.NativeOfflinePluginRegistry plugins = new com.spotify.offline.NativeOfflinePluginRegistry(java.util.Collections.emptyList());
             com.spotify.offline.NativeForegroundProvider foreground = new com.spotify.offline.NativeForegroundProvider(io.reactivex.rxjava3.core.Observable.just(true));
             // DeviceLocationResponse{status: PERMISSION_UNAVAILABLE}; the host never shares location.
             com.spotify.esperanto.esperanto.Transport location = new SingleOnlyTransport(new byte[]{0x08, 0x02});
+            HostWebSocket dealerWs1 = new HostWebSocket(thread);
+            HostWebSocket dealerWs2 = new HostWebSocket(thread);
             com.spotify.native_crypto.NativeCryptoProvider crypto = com.spotify.native_crypto.NativeCryptoProvider.createIfSupported();
             com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl fullScope = onCore(thread, () ->
                     com.spotify.core.corefullimpl.NativeFullAuthenticatedScopeImpl.create(thread, router, prefs, remoteConfig, mgr,
-                            scope, session, authScope, coreScope, com.spotify.localfiles.localfilesimpl.NativeLocalFilesDelegate.noop(), userDirectory, fullConfig, plugins, foreground, files,
-                            null, location, new HostWebSocket(thread), new HostWebSocket(thread), crypto));
+                            scope, session, authScope, coreScope, localFiles, userDirectory, fullConfig, plugins, foreground, files,
+                            null, location, dealerWs1, dealerWs2, crypto));
             if (fullScope == null) return new BootResult(null, "authenticated scope created (" + canonical + "), full scope NULL");
             runOnCore(thread, () -> nativeSettings.enterAuthenticatedScope(fullScope, session));
             HostRemoteConfig.refresh(remoteConfigFile);
@@ -259,15 +476,16 @@ final class AuthProbe {
             String summary = "FULL SCOPE CREATED. getCanonicalUsername=" + canonical
                     + " (crypto " + (crypto != null) + ", product state " + productState.size() + " keys)";
             liveCore = new LiveCore(deviceId, canonical, routerTransport, summary,
-                    thread, router, prefs, files, mgr, nativeSettings, creds, ctp, cpp, traffic, scope,
-                    login5Setup, oauth, session, pubsub, authScope, coreScope, remoteConfig, userDirectory,
-                    plugins, foreground, crypto, fullScope);
+                    thread, router, prefs, files, mgr, nativeSettings, network, creds, ctp, cpp, traffic, scope,
+                    login5Setup, oauth, session, pubsubWs, dealerWs1, dealerWs2, pubsub, authScope, coreScope,
+                    remoteConfig, userDirectory, localFiles, plugins, foreground, crypto, fullScope);
             return new BootResult(liveCore, summary);
 
         } finally {
             // stop()/destroy() must run on a thread OTHER than the timer thread; posting stop() to the timer
             // thread makes it join itself (Resource deadlock). The probe thread we are on is the right caller.
             if (!keepCoreAlive) {
+                if (network != null) network.close();
                 try { thread.stop(); } catch (Throwable ignored) {}
                 thread.destroy();
             }

@@ -31,11 +31,13 @@ public final class OrbitHttp implements HttpConnectionFactory {
 
     private static final class Delegate implements HttpConnectionDelegate {
         private volatile boolean started;
+        private volatile boolean aborted;
         private volatile HttpURLConnection connection;
 
         @Override public boolean isRequestStarted() { return started; }
 
         @Override public void abort() {
+            aborted = true;
             HttpURLConnection c = connection;
             if (c != null) c.disconnect();
         }
@@ -46,9 +48,11 @@ public final class OrbitHttp implements HttpConnectionFactory {
         }
 
         private void run(HttpConnection conn, HttpRequest request) {
+            if (aborted) return;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(request.getUrl()).openConnection();
                 connection = c;
+                if (aborted) { c.disconnect(); return; }
                 c.setRequestMethod(request.getMethod());
                 applyHeaders(c, request.getHeaders());
                 byte[] body = request.getBody();
@@ -57,6 +61,7 @@ public final class OrbitHttp implements HttpConnectionFactory {
                     try (OutputStream out = c.getOutputStream()) { out.write(body); }
                 }
                 int status = c.getResponseCode();
+                if (aborted) return;
                 // Path only: query strings can carry tokens.
                 Log.d("SpatchOrbitHttp", request.getMethod() + " " + status + " " + c.getURL().getHost() + c.getURL().getPath());
                 conn.onHeaders(new HttpResponse(status, request.getUrl(), formatHeaders(c)));
@@ -64,11 +69,15 @@ public final class OrbitHttp implements HttpConnectionFactory {
                 if (in != null) {
                     byte[] buf = new byte[16384];
                     int n;
-                    while ((n = in.read(buf)) != -1) conn.onBytesAvailable(buf, n);
+                    while ((n = in.read(buf)) != -1) {
+                        if (aborted) { in.close(); return; }
+                        conn.onBytesAvailable(buf, n);
+                    }
                     in.close();
                 }
-                conn.onComplete(false);
+                if (!aborted) conn.onComplete(false);
             } catch (Throwable error) {
+                if (aborted) return;
                 Log.w("SpatchOrbit", "http send failed: " + request.getUrl(), error);
                 conn.onError(-1);
             }

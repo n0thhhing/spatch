@@ -45,6 +45,14 @@ public final class CoreBridge implements Transport {
         if (!ALL.contains(transport)) ALL.add(transport);
     }
 
+    /** Detaches the headless host's transport and cancels all Rust/Java streams before tearing down Orbit. */
+    public static synchronized void uninstall() {
+        resetSession();
+        fallback = null;
+        ALL.clear();
+        webgate = null;
+    }
+
     private void seen(String service) {
         if (service != null) SERVICES.putIfAbsent(service, inner);
     }

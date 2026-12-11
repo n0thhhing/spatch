@@ -32,6 +32,7 @@ public final class OrbitPlaybackService extends Service {
     private static final int NOTIFICATION_ID = 1001;
 
     static final String ACTION_BOOT = "spatch.orbit.action.BOOT";
+    static final String ACTION_SHUTDOWN = "spatch.orbit.action.SHUTDOWN";
     static final String ACTION_PLAY_PAUSE = "spatch.orbit.action.PLAY_PAUSE";
     static final String ACTION_PLAY = "spatch.orbit.action.PLAY";
     static final String ACTION_PAUSE = "spatch.orbit.action.PAUSE";
@@ -108,6 +109,12 @@ public final class OrbitPlaybackService extends Service {
         context.startForegroundService(intent);
     }
 
+    static void shutdown(Context context) {
+        Intent intent = new Intent(context, OrbitPlaybackService.class);
+        intent.setAction(ACTION_SHUTDOWN);
+        context.startService(intent);
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -119,6 +126,10 @@ public final class OrbitPlaybackService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
+        if (ACTION_SHUTDOWN.equals(action)) {
+            bootExecutor.execute(() -> runShutdown(true));
+            return START_NOT_STICKY;
+        }
         if (ACTION_PLAY_PAUSE.equals(action)) {
             dispatchCommand(playing ? CMD_PAUSE : CMD_RESUME, 0L, "");
             return START_NOT_STICKY;
@@ -174,7 +185,14 @@ public final class OrbitPlaybackService extends Service {
             mediaSession.release();
             mediaSession = null;
         }
-        bootExecutor.shutdownNow();
+        if (AuthProbe.currentCore() != null) {
+            bridgeConnected = false;
+            booted = false;
+            uiMode = false;
+            // Core teardown blocks on the native timer thread, so run it off the main thread.
+            new Thread(AuthProbe::shutdown, "Orbit teardown").start();
+        }
+        bootExecutor.shutdown();
         artExecutor.shutdownNow();
         super.onDestroy();
     }
@@ -280,6 +298,52 @@ public final class OrbitPlaybackService extends Service {
             Log.e(TAG, "Orbit service boot failed", error);
             notifyListeners(booted, uiMode, null, error);
             mainHandler.post(this::demoteIfIdle);
+        }
+    }
+
+    private void runShutdown(boolean stopService) {
+        spatch.SpatchUi.setMediaListener(null);
+        bridgeConnected = false;
+        booted = false;
+        booting = false;
+        uiMode = false;
+        lastError = null;
+        mainHandler.post(() -> {
+            resetMediaState();
+            if (inForeground) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                inForeground = false;
+            }
+            if (notificationManager != null) {
+                notificationManager.cancel(NOTIFICATION_ID);
+            }
+        });
+        AuthProbe.shutdown();
+        lastMessage = "Orbit core shut down";
+        notifyListeners(false, false, lastMessage, null);
+        if (stopService) {
+            mainHandler.post(this::stopSelf);
+        }
+    }
+
+    private void resetMediaState() {
+        seenRevision = -1L;
+        trackUri = "";
+        title = "";
+        artist = "";
+        album = "";
+        imageUrl = "";
+        playing = false;
+        buffering = false;
+        positionMs = 0L;
+        durationMs = 0L;
+        artUrl = "";
+        artBitmap = null;
+        if (mediaSession != null) {
+            mediaSession.setPlaybackState(new PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_STOPPED, 0L, 0.0f, SystemClock.elapsedRealtime())
+                    .build());
+            mediaSession.setActive(false);
         }
     }
 

@@ -17,10 +17,15 @@ import java.util.concurrent.atomic.AtomicReference;
 final class RouterTransport implements Transport {
     private final NativeTimerManagerThreadImpl thread;
     private final NativeRouter router;
+    private volatile boolean closed;
 
     RouterTransport(NativeTimerManagerThreadImpl thread, NativeRouter router) {
         this.thread = thread;
         this.router = router;
+    }
+
+    void close() {
+        closed = true;
     }
 
     @Override public Single<byte[]> callSingle(String service, String method, byte[] payload) {
@@ -57,12 +62,20 @@ final class RouterTransport implements Transport {
 
     private void resolve(String action, String service, String method, byte[] payload,
             AtomicReference<Lifetime> lifetime, ResolveCallback callback) {
+        if (closed) {
+            callback.onError(new IllegalStateException("router closed"));
+            return;
+        }
         Request request = new Request(action, "sp://esperanto/" + service + "/" + method, payload);
-        thread.post(() -> lifetime.set(router.resolve(request, callback)));
+        thread.post(() -> {
+            if (!closed) lifetime.set(router.resolve(request, callback));
+        });
     }
 
     private void release(AtomicReference<Lifetime> lifetime) {
+        if (closed) return;
         thread.post(() -> {
+            if (closed) return;
             Lifetime held = lifetime.getAndSet(null);
             if (held != null) held.release();
         });

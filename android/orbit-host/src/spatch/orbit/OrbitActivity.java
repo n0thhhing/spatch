@@ -76,6 +76,14 @@ public final class OrbitActivity extends Activity {
     }
 
     private void handleLaunchIntent(Intent intent) {
+        boolean teardown = intent != null && intent.getBooleanExtra("teardown", false);
+        if (teardown) {
+            uiReady = false;
+            status.setText("Shutting down Orbit…");
+            OrbitPlaybackService.shutdown(this);
+            return;
+        }
+
         String deviceId = intent == null ? null : intent.getStringExtra("deviceId");
         String playUri = intent == null ? null : intent.getStringExtra("play");
         boolean ui = intent != null && intent.getBooleanExtra("ui", false);

@@ -57,12 +57,6 @@ class	com/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetup
 	static-native	create	(Lcom/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration;Lcom/spotify/connectivity/NativeAuthenticatedScopeAPI;Lcom/spotify/authentication/accountssetup/NativeAccountsSetup;Lcom/spotify/authentication/oauthsetup/NativeOAuthSetup;Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;)Lcom/spotify/authentication/tokenexchangesetupimpl/NativeTokenExchangeSetupImpl;
 class	com/spotify/authentication/tokenexchangesetupimpl/TokenExchangeConfiguration
 interface	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
-class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainFactoryImpl
-	implements	com/spotify/boombox/audiosink/NativeAudioSinkChainFactory
-	field	nThis	J
-	method	<init>	()V
-	native	createNative	(ZIIZFF)Lcom/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl;
-	native	destroy	()V
 class	com/spotify/boombox/audiosinkimpl/NativeAudioSinkChainHandleImpl
 	field	nThis	J
 	method	<init>	()V
@@ -273,17 +267,6 @@ class	com/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl
 	static-native	create	(Lcom/spotify/concurrency/async/NativeTimerManagerThread;Lcom/spotify/cosmos/cosmosimpl/NativeRouter;Lcom/spotify/prefs/prefsimpl/NativePrefs;Lcom/spotify/remoteconfig/NativeRemoteConfig;Lcom/spotify/connectivity/connectivitysdkpolicyimpl/NativeConnectivityManager;Lcom/spotify/connectivity/NativeApplicationScope;Lcom/spotify/connectivity/auth/NativeSession;Lcom/spotify/connectivity/NativeAuthenticatedScope;Lcom/spotify/core/core/NativeApplicationScope;Lcom/spotify/localfiles/localfilesimpl/NativeLocalFilesDelegate;Lcom/spotify/appstorage/userdirectory/NativeUserDirectoryManager;Lcom/spotify/core/corefullimpl/FullAuthenticatedScopeConfiguration;Lcom/spotify/offline/NativeOfflinePluginRegistry;Lcom/spotify/offline/NativeForegroundProvider;Lcom/spotify/fileaccess/fileio/NativeFileIO;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/esperanto/esperanto/Transport;Lcom/spotify/native_crypto/NativeCryptoProvider;)Lcom/spotify/core/corefullimpl/NativeFullAuthenticatedScopeImpl;
 class	com/spotify/core/http/HttpOptions
 	method	<init>	(JJZIIZ)V
-class	com/spotify/coremediarenderer/bridge/CmrBridge
-	implements	com/spotify/coremediarenderer/bridge/NativeCmrBridge
-	field	nThis	J
-	method	<init>	()V
-	native	destroy	()V
-	native	nativeForgetVideoQualityPlayback	(Ljava/lang/String;)V
-	native	nativeSetMaxVideoResolution	(Ljava/lang/String;JJ)V
-	native	nativeSetPlaybackRegistrationListener	(Lcom/spotify/coremediarenderer/bridge/PlaybackRegistrationListener;)V
-	native	nativeSetPlayerSurfaceSize	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;IIF)V
-	native	nativeSetRenderTarget	(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Landroid/view/Surface;)V
-	native	nativeSetVideoQualityListener	(Lcom/spotify/coremediarenderer/bridge/CmrVideoQualityCallback;)V
 class	com/spotify/coremediarenderer/bridge/CmrVideoQualityCallback
 interface	com/spotify/coremediarenderer/bridge/NativeCmrBridge
 interface	com/spotify/coremediarenderer/bridge/PlaybackRegistrationListener
