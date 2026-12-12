@@ -835,10 +835,15 @@ final class Controls {
         }
         @Override protected void onDraw(Canvas c) {
             boolean run = ui.playing && ui.motion();
-            float t = run ? SystemClock.uptimeMillis() / 1000f : 0, h = getHeight(), bw = getWidth() / 5f;
+            long now = SystemClock.uptimeMillis();
+            float h = getHeight(), bw = getWidth() / 5f;
             paint.setColor(ui.accent);
             for (int i = 0; i < 3; i++) {
-                float k = run ? .35f + .65f * Math.abs((float) Math.sin(t * (3.1f + i * 1.7f) + i * 1.3f)) : .3f + .2f * i;
+                // Matches the widget's bars: each sweeps linearly between 35% and full height and back, taking
+                // 500, 330 and 240 ms each way (spatch_widget_eq driven by an indeterminate progress bar in cycle mode).
+                int half = i == 0 ? 500 : i == 1 ? 330 : 240;
+                long p = now % (2L * half);
+                float k = run ? .35f + .65f * (p < half ? p : 2 * half - p) / half : .3f + .2f * i;
                 c.drawRoundRect(bw * i * 2, h * (1 - k), bw * i * 2 + bw, h, bw / 2, bw / 2, paint);
             }
             if (run && isShown() && getWindowVisibility() == VISIBLE && !ui.playerOpen) postInvalidateOnAnimation();
