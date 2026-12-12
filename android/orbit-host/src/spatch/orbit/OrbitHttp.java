@@ -22,6 +22,7 @@ public final class OrbitHttp implements HttpConnectionFactory {
     // shortcut: the host webgate borrows the newest access token the core itself sends to Spotify; the core refreshes
     // it as it works, so it stays current while the core is busy. Upgrade to asking login5 directly if it goes stale.
     static volatile String bearer;
+    static volatile String clientToken;
 
     private static final ExecutorService IO = Executors.newCachedThreadPool();
 
@@ -91,6 +92,7 @@ public final class OrbitHttp implements HttpConnectionFactory {
                         && c.getURL().getHost().endsWith(".spotify.com")) {
                     bearer = header.getValue();
                 }
+                if (header.getKey().equalsIgnoreCase("client-token")) clientToken = header.getValue();
             }
         }
 

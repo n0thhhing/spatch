@@ -42,6 +42,10 @@ final class HostProductState {
             conn.setReadTimeout(8000);
             conn.setRequestProperty("Authorization", authHeader);
             conn.setRequestProperty("Accept", "application/x-protobuf");
+            // Without the core's client token nebula answers with a partial map (78 of 199 attributes, no
+            // "audio-quality"), and the core then caps streaming at 160 kbps.
+            String clientToken = OrbitHttp.clientToken;
+            if (clientToken != null) conn.setRequestProperty("client-token", clientToken);
             int status = conn.getResponseCode();
             if (status != HttpURLConnection.HTTP_OK) {
                 Log.w(TAG, "product state fetch returned HTTP " + status);
@@ -49,7 +53,7 @@ final class HostProductState {
             }
             byte[] body = readAll(conn.getInputStream());
             Map<String, String> map = decodeAttributes(body);
-            if (!map.isEmpty() && cacheFile != null) {
+            if (!map.isEmpty() && cacheFile != null && clientToken != null) {
                 writeAtomically(cacheFile, body);
                 Log.i(TAG, "product state: fetched and cached " + map.size() + " attributes");
             }
